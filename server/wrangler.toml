@@ -1,0 +1,15 @@
+name = "velocity-server"
+main = "src/index.ts"
+compatibility_date = "2025-02-24"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lobby", "Directory"]

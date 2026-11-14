@@ -1,0 +1,24 @@
+﻿{
+    "name":  "velocity-server",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "wrangler dev --port 8787",
+                    "deploy":  "wrangler deploy",
+                    "build:node":  "esbuild src/node.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/node-server.cjs --external:bufferutil --external:utf-8-validate",
+                    "start:node":  "node dist/node-server.cjs",
+                    "typecheck":  "tsc -p tsconfig.json \u0026\u0026 tsc -p tsconfig.node.json",
+                    "package:aws":  "npm run build:node \u0026\u0026 node scripts/package-aws.mjs"
+                },
+    "devDependencies":  {
+                            "@cloudflare/workers-types":  "4.20250310.0",
+                            "@types/node":  "^22.10.2",
+                            "@types/ws":  "^8.5.13",
+                            "esbuild":  "^0.24.2",
+                            "typescript":  "5.6.3",
+                            "wrangler":  "3.114.0"
+                        },
+    "dependencies":  {
+                         "ws":  "^8.18.0"
+                     }
+}

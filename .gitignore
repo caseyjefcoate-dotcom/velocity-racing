@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+server/node_modules/
+
+# build output
+dist/
+server/dist/
+server/.wrangler/
+
+# local env / secrets
+.env
+.env.*
+!.env.example
+
+# editor / OS / tooling
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
