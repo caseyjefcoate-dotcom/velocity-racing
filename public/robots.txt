@@ -1,0 +1,5 @@
+# VELOCITY by DriveAxis Studio
+User-agent: *
+Allow: /
+
+Sitemap: https://velocity.case-labs.co.uk/sitemap.xml
