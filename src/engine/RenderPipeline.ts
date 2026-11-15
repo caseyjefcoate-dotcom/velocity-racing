@@ -4,6 +4,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { GraphicsConfig } from '../graphics/GraphicsSettings';
 
 /**
@@ -14,6 +16,7 @@ export class RenderPipeline {
   readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private renderPass: RenderPass | null = null;
+  private aoPass: GTAOPass | null = null;
   private config!: GraphicsConfig;
   private width = 1;
   private height = 1;
@@ -55,10 +58,21 @@ export class RenderPipeline {
       const composer = new EffectComposer(r);
       this.renderPass = new RenderPass(scene, camera);
       composer.addPass(this.renderPass);
+      if (config.ambientOcclusion) {
+        // ground contact / crevice darkening; tuned for metre-scale scenes
+        const ao = new GTAOPass(scene, camera, this.width, this.height);
+        ao.blendIntensity = 0.85;
+        ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 });
+        ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+        composer.addPass(ao);
+        this.aoPass = ao;
+      }
       if (config.bloom) {
-        composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.16, 0.4, 0.97));
+        // subtle: only highlights (sun glints, emissive lights, brake glow) bloom
+        composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.width, this.height), config.name === 'ULTRA' ? 0.2 : 0.15, 0.45, 0.92));
       }
       composer.addPass(new OutputPass());
+      if (config.grade) composer.addPass(new ShaderPass(GradeShader));
       if (config.smaa) composer.addPass(new SMAAPass(this.width, this.height));
       this.composer = composer;
     }
@@ -67,10 +81,12 @@ export class RenderPipeline {
 
   setCamera(camera: THREE.Camera) {
     if (this.renderPass) this.renderPass.camera = camera;
+    if (this.aoPass) this.aoPass.camera = camera;
   }
 
   setScene(scene: THREE.Scene) {
     if (this.renderPass) this.renderPass.scene = scene;
+    if (this.aoPass) this.aoPass.scene = scene;
   }
 
   resize(w: number, h: number) {
@@ -130,6 +146,7 @@ export class RenderPipeline {
     }
     this.composer = null;
     this.renderPass = null;
+    this.aoPass = null;
   }
 
   dispose() {
@@ -137,3 +154,25 @@ export class RenderPipeline {
     this.renderer.dispose();
   }
 }
+
+/** Final display grade: gentle S-curve contrast, slight saturation and a soft vignette. */
+const GradeShader = {
+  name: 'GradeShader',
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb;
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, 1.06);
+      vec2 d = vUv - 0.5;
+      col *= 1.0 - dot(d, d) * 0.42;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+    }`,
+};

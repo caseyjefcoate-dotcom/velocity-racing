@@ -1,138 +1,135 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { GraphicsConfig } from './GraphicsSettings';
 import type { ThemeId, TimeOfDay } from '../track/TrackDefinition';
 import { THEMES } from '../track/Themes';
+import { lightingProfile, type LightingProfile, type Weather } from './Weather';
+import { SkyDome } from './SkyDome';
+import { Rain } from './Rain';
 
-/** Sky, sun, ambient light, fog and image-based lighting. */
+/**
+ * Sky, sun, ambient light, atmospheric fog, image-based lighting and rain,
+ * driven by time of day + weather and scaled by the graphics preset.
+ */
 export class Environment {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly sunDir = new THREE.Vector3();
-  private sky: Sky | null = null;
+  readonly profile: LightingProfile;
+  private sky: SkyDome;
+  private rain: Rain | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
-  private bgTexture: THREE.Texture | null = null;
+  private tmp = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene, renderer: THREE.WebGLRenderer, private cfg: GraphicsConfig, tod: TimeOfDay, theme: ThemeId = 'parkland') {
-    const sunset = tod === 'sunset';
-    const elevation = sunset ? 7 : 48;
-    const azimuth = sunset ? 250 : 145;
-    const phi = THREE.MathUtils.degToRad(90 - elevation);
-    const theta = THREE.MathUtils.degToRad(azimuth);
+  constructor(
+    private scene: THREE.Scene,
+    renderer: THREE.WebGLRenderer,
+    private cfg: GraphicsConfig,
+    tod: TimeOfDay,
+    theme: ThemeId = 'parkland',
+    readonly weather: Weather = 'clear',
+  ) {
+    const th = THEMES[theme];
+    const base = lightingProfile(tod, weather);
+    // each landscape tints its haze (dusty desert, crisp alpine air ...); less so in bad weather
+    const themeFog = new THREE.Color(tod === 'sunset' ? th.fogSunset : th.fogDay);
+    const tint = weather === 'clear' ? 0.45 : weather === 'cloudy' ? 0.3 : 0.1;
+    const fog = new THREE.Color(base.fog).lerp(themeFog, tint);
+    const horizon = new THREE.Color(base.horizon).lerp(themeFog, tint * 0.8);
+    this.profile = { ...base, fog: '#' + fog.getHexString(), horizon: '#' + horizon.getHexString() };
+    const p = this.profile;
+
+    const phi = THREE.MathUtils.degToRad(90 - p.sunElevation);
+    const theta = THREE.MathUtils.degToRad(p.sunAzimuth);
     this.sunDir.setFromSphericalCoords(1, phi, theta);
 
-    const sunColor = sunset ? new THREE.Color('#ffb070') : new THREE.Color('#fff4e3');
-    this.sun = new THREE.DirectionalLight(sunColor, sunset ? 2.4 : 3.2);
-    this.hemi = new THREE.HemisphereLight(sunset ? '#ffc9a0' : '#cfe3ff', sunset ? '#3a3020' : '#4a5a3a', sunset ? 0.55 : 0.8);
+    this.sun = new THREE.DirectionalLight(p.sunColor, p.sunIntensity);
+    // without IBL the hemisphere light carries all of the ambient
+    const hemiScale = cfg.envReflections ? 1 : 1.6;
+    this.hemi = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity * hemiScale);
     scene.add(this.hemi, this.sun, this.sun.target);
 
-    const th = THEMES[theme];
-    const fogColor = new THREE.Color(sunset ? th.fogSunset : th.fogDay);
-    scene.fog = new THREE.Fog(fogColor, cfg.drawDistance * 0.35, cfg.drawDistance);
+    // exponential-squared haze: reaches ~75% at the draw distance on a clear day
+    scene.fog = new THREE.FogExp2(fog, (1.2 / cfg.drawDistance) * p.fogDensity);
 
     if (cfg.shadows) {
       this.sun.castShadow = true;
       const s = this.sun.shadow;
       s.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
       const a = cfg.shadowArea;
-      Object.assign(s.camera, { left: -a, right: a, top: a, bottom: -a, near: 1, far: 400 });
+      Object.assign(s.camera, { left: -a, right: a, top: a, bottom: -a, near: 1, far: 420 });
       s.camera.updateProjectionMatrix();
-      s.bias = -0.0004;
-      s.normalBias = 0.04;
-      if (cfg.shadowSoft) s.radius = 3;
+      s.bias = -0.0003;
+      s.normalBias = 0.035;
+      s.radius = cfg.shadowSoft ? 2 : 1;
+      s.intensity = p.shadowStrength;
     }
 
-    if (cfg.sky === 'atmospheric') {
-      const sky = new Sky();
-      sky.scale.setScalar(cfg.drawDistance * 0.95);
-      const u = sky.material.uniforms;
-      u.turbidity.value = sunset ? 6 : 2.2;
-      u.rayleigh.value = sunset ? 2.6 : 1.9;
-      u.mieCoefficient.value = 0.005;
-      u.mieDirectionalG.value = 0.82;
-      u.sunPosition.value.copy(this.sunDir);
-      this.sky = sky;
-      scene.add(sky);
-      // Sky material ignores fog; keep it from being fogged out
-      (sky.material as THREE.ShaderMaterial).fog = false;
-    } else {
-      this.bgTexture = gradientTexture(sunset);
-      scene.background = this.bgTexture;
-    }
+    const octaves = cfg.sky === 'atmospheric' ? (cfg.name === 'ULTRA' ? 6 : cfg.name === 'HIGH' ? 5 : 4) : 2;
+    this.sky = new SkyDome(p, this.sunDir, octaves, Math.min(2000, cfg.drawDistance * 0.9));
+    scene.add(this.sky.mesh);
+    renderer.toneMappingExposure = p.exposure;
 
     if (cfg.envReflections) {
+      // IBL from the same sky (clouds included) over a dark ground in the theme's colours
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envScene = new THREE.Scene();
-      const envSky = new Sky();
-      envSky.scale.setScalar(1000);
-      const eu = envSky.material.uniforms;
-      eu.turbidity.value = sunset ? 6 : 3.2;
-      eu.rayleigh.value = sunset ? 2.6 : 1.2;
-      eu.sunPosition.value.copy(this.sunDir);
-      envScene.add(envSky);
-      // a dark ground hemisphere so reflections are not lit from below
+      const envSky = new SkyDome(p, this.sunDir, 4, 100);
+      envScene.add(envSky.mesh);
+      const groundCol = new THREE.Color(th.groundColor).multiplyScalar(0.28).lerp(new THREE.Color('#3a3a3a'), 0.45).lerp(new THREE.Color(p.fog), 0.15);
       const ground = new THREE.Mesh(
-        new THREE.SphereGeometry(500, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color: sunset ? '#2e2a22' : '#3c4a35', side: THREE.BackSide }),
+        new THREE.SphereGeometry(90, 24, 12, 0, Math.PI * 2, Math.PI / 2 + 0.02, Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: groundCol, side: THREE.BackSide }),
       );
       envScene.add(ground);
-      this.envRT = pmrem.fromScene(envScene, 0.02);
+      // a bright band of track-side structures on the horizon helps paint read as glossy
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(85, 85, 6, 48, 1, true),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(p.horizon).multiplyScalar(0.55), side: THREE.BackSide }),
+      );
+      band.position.y = 2;
+      envScene.add(band);
+      this.envRT = pmrem.fromScene(envScene, 0.015);
       scene.environment = this.envRT.texture;
-      scene.environmentIntensity = sunset ? 0.55 : 0.75;
-      envSky.geometry.dispose();
-      envSky.material.dispose();
+      scene.environmentIntensity = p.envIntensity;
+      envSky.dispose();
       ground.geometry.dispose();
       (ground.material as THREE.Material).dispose();
+      band.geometry.dispose();
+      (band.material as THREE.Material).dispose();
       pmrem.dispose();
+    }
+
+    if (p.rain > 0) {
+      const counts: Record<GraphicsConfig['name'], number> = { LOW: 1800, MEDIUM: 3500, HIGH: 7000, ULTRA: 12000 };
+      this.rain = new Rain(Math.round(counts[cfg.name] * p.rain), p.rain);
+      scene.add(this.rain.mesh);
     }
   }
 
-  /** Keeps the shadow frustum centred on the player. */
-  follow(target: THREE.Vector3) {
-    const d = 160;
+  get wetness() {
+    return this.profile.wetness;
+  }
+
+  /** Keeps the shadow frustum centred on the player and animates sky / rain. */
+  follow(target: THREE.Vector3, camera?: THREE.Camera, time = 0, velocity?: THREE.Vector3) {
+    const d = 180;
     // snap to texel grid to avoid shimmering
     const texel = (this.cfg.shadowArea * 2) / this.cfg.shadowMapSize;
     const tx = Math.round(target.x / texel) * texel;
     const tz = Math.round(target.z / texel) * texel;
     this.sun.target.position.set(tx, 0, tz);
     this.sun.position.set(tx + this.sunDir.x * d, this.sunDir.y * d, tz + this.sunDir.z * d);
-    if (this.sky) this.sky.position.set(target.x, 0, target.z);
+    const eye = camera ? camera.getWorldPosition(this.tmp) : target;
+    this.sky.update(time, eye);
+    if (this.rain) this.rain.update(time, eye, velocity ?? new THREE.Vector3());
   }
 
   dispose() {
-    if (this.sky) {
-      this.sky.geometry.dispose();
-      this.sky.material.dispose();
-    }
+    this.sky.dispose();
+    this.rain?.dispose();
     this.envRT?.dispose();
-    this.bgTexture?.dispose();
     this.sun.shadow.map?.dispose();
     this.scene.environment = null;
     this.scene.background = null;
   }
-}
-
-function gradientTexture(sunset: boolean) {
-  const c = document.createElement('canvas');
-  c.width = 2;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  if (sunset) {
-    g.addColorStop(0, '#2b3a66');
-    g.addColorStop(0.45, '#e08a5a');
-    g.addColorStop(0.5, '#f0b080');
-    g.addColorStop(1, '#5a4636');
-  } else {
-    g.addColorStop(0, '#3f78c4');
-    g.addColorStop(0.48, '#bcd6ee');
-    g.addColorStop(0.5, '#cfe0ee');
-    g.addColorStop(1, '#6b7a5e');
-  }
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 2, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.mapping = THREE.EquirectangularReflectionMapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }

@@ -5,6 +5,7 @@ import type { Livery } from './Liveries';
 import type { CarPhysics } from '../vehicle/CarPhysics';
 import { getCar, type CarDef, type LiverySlot } from '../vehicle/CarCatalog';
 import { decalTexture, liveryTexture, type DecalKind } from './LiveryPainter';
+import { applyCarbonWeave, tyreWallTexture } from '../graphics/CarMaterials';
 
 const BASE = import.meta.env.BASE_URL;
 const VF26_URL = `${BASE}models/vf26.glb`;
@@ -31,12 +32,20 @@ function findNode(root: THREE.Object3D, base: string): THREE.Object3D {
   throw new Error(`Car asset node not found: ${base}`);
 }
 
+function findOptional(root: THREE.Object3D, base: string): THREE.Object3D | null {
+  const re = new RegExp(`^${base}(_\\d+)?$`);
+  for (const child of root.children) if (re.test(child.name)) return child;
+  return null;
+}
+
 interface WheelSet {
   fl: THREE.Object3D;
   fr: THREE.Object3D;
   rl: THREE.Object3D;
   rr: THREE.Object3D;
   body: THREE.Object3D;
+  /** Optional non-spinning brake assemblies (caliper + duct) that steer with the wheel. */
+  brakes: (THREE.Object3D | null)[];
   /** Corrects spin speed for wheels that aren't the physics radius. */
   spinScale: number;
 }
@@ -205,13 +214,22 @@ export class CarFactory {
 
   constructor(vf26: THREE.Group, private cfg: GraphicsConfig, blobTexture: THREE.Texture) {
     riggedAssets.set('vf26', vf26);
-    this.blobMat = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false, opacity: 0.8 });
+    const contactOnly = cfg.blobShadows || !cfg.shadows;
+    this.blobMat = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false, opacity: contactOnly ? 0.8 : 0.55 });
   }
 
   private paintMaterial(src: THREE.MeshStandardMaterial, color: string | null, painted: boolean, map: THREE.Texture | null = null) {
     let m: THREE.MeshStandardMaterial;
     if (this.cfg.physicalCarPaint && painted) {
-      m = new THREE.MeshPhysicalMaterial({ color: src.color, metalness: Math.min(0.4, src.metalness), roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06 });
+      // automotive paint: tinted base under a glossy clear lacquer
+      m = new THREE.MeshPhysicalMaterial({
+        color: src.color,
+        metalness: Math.min(0.45, src.metalness + 0.1),
+        roughness: 0.42,
+        clearcoat: 1,
+        clearcoatRoughness: this.cfg.name === 'ULTRA' ? 0.025 : 0.05,
+        envMapIntensity: 1.15,
+      });
     } else {
       m = src.clone();
     }
@@ -223,7 +241,52 @@ export class CarFactory {
     }
     if (!this.cfg.envReflections) m.envMapIntensity = 0;
     m.name = src.name;
+    this.detailMaterial(m);
     return m;
+  }
+
+  /** Physically plausible settings for the non-painted car parts, by material role. */
+  private detailMaterial(m: THREE.MeshStandardMaterial) {
+    const hq = this.cfg.physicalCarPaint;
+    switch (m.name) {
+      case 'carbon':
+        m.color.set('#17181b');
+        m.metalness = 0.25;
+        m.roughness = hq ? 0.32 : 0.45;
+        if (hq) applyCarbonWeave(m);
+        break;
+      case 'tyre':
+        m.color.set('#1b1b1d');
+        m.metalness = 0;
+        m.roughness = 0.9;
+        if (this.cfg.envReflections) m.envMapIntensity = 0.35;
+        break;
+      case 'tyre_wall':
+        m.map = tyreWallTexture();
+        m.color.set('#e9e9e9');
+        m.alphaTest = 0.45;
+        m.transparent = false;
+        m.roughness = 0.85;
+        break;
+      case 'rim':
+        m.color.set('#26282d');
+        m.metalness = 0.92;
+        m.roughness = 0.3;
+        break;
+      case 'metal':
+        m.metalness = 1;
+        m.roughness = 0.22;
+        break;
+      case 'brake_disc':
+        m.emissive = new THREE.Color('#ff4a0a');
+        m.emissiveIntensity = 0;
+        break;
+      case 'mirror':
+        m.metalness = 1;
+        m.roughness = 0.02;
+        if (this.cfg.envReflections) m.envMapIntensity = 1.4;
+        break;
+    }
   }
 
   /** Materials for a rigged car in a livery: livery roles recoloured, primary panels textured. */
@@ -241,7 +304,7 @@ export class CarFactory {
       halo: livery.halo,
     };
     const paint = ['livery_primary', 'livery_secondary', 'livery_accent', 'helmet'];
-    const tex = liveryTexture(livery, Math.min(8, this.cfg.anisotropy));
+    const tex = liveryTexture(livery, Math.min(8, this.cfg.anisotropy), this.cfg.textureSize >= 1024 ? 2 : 1);
     asset.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -319,6 +382,9 @@ export class CarFactory {
     const root = new THREE.Group();
     const lod = new THREE.LOD();
     const sets: WheelSet[] = [];
+    // each car gets its own brake-disc material so its discs can glow under braking
+    const srcDisc = mats.get('brake_disc') as THREE.MeshStandardMaterial | undefined;
+    const disc = srcDisc && this.cfg.physicalCarPaint ? srcDisc.clone() : null;
     let lodNames = def.model.lods;
     // on LOW the most detailed level of a high-poly car is skipped entirely
     if (lodNames.length > 2 && this.cfg.name === 'LOW') lodNames = lodNames.slice(1);
@@ -333,7 +399,7 @@ export class CarFactory {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const name = (mesh.material as THREE.Material).name;
-        mesh.material = mats.get(name) ?? mesh.material;
+        mesh.material = (name === 'brake_disc' && disc) || mats.get(name) || mesh.material;
         mesh.castShadow = this.cfg.shadows && (hi || isPlayer);
         mesh.receiveShadow = this.cfg.shadows && hi;
       });
@@ -344,6 +410,7 @@ export class CarFactory {
         fr: findNode(clone, 'wheel_FR'),
         rl: findNode(clone, 'wheel_RL'),
         rr: findNode(clone, 'wheel_RR'),
+        brakes: ['FL', 'FR', 'RL', 'RR'].map((k) => findOptional(clone, `brake_${k}`)),
         spinScale: 1,
       };
       if (level < 2) this.addDecals(def, set.body, livery);
@@ -355,7 +422,7 @@ export class CarFactory {
     });
     root.add(lod);
     this.addBlob(root);
-    return new CarVisual(root, lod, sets);
+    return new CarVisual(root, lod, sets, disc);
   }
 
   private createImported(def: CarDef, tpl: Template, livery: Livery, isPlayer: boolean): CarVisual {
@@ -387,13 +454,15 @@ export class CarFactory {
       fr: findNode(clone, 'wheel_FR'),
       rl: findNode(clone, 'wheel_RL'),
       rr: findNode(clone, 'wheel_RR'),
+      brakes: [],
       spinScale: 0.36 / Math.max(0.15, tpl.radius),
     };
-    return new CarVisual(root, lod, [set]);
+    return new CarVisual(root, lod, [set], null);
   }
 
   private addBlob(root: THREE.Group) {
-    if (this.cfg.blobShadows || !this.cfg.shadows) {
+    {
+      // contact shadow: always present; softer when real shadow maps are on
       const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
       blob.position.y = 0.05;
       blob.renderOrder = 1;
@@ -425,7 +494,10 @@ export class CarVisual {
   private heave = 0;
   private baseWheelY: number[][];
 
-  constructor(readonly root: THREE.Group, readonly lod: THREE.LOD, private sets: WheelSet[]) {
+  /** 0..1 brake temperature driving the disc glow. */
+  private heat = 0;
+
+  constructor(readonly root: THREE.Group, readonly lod: THREE.LOD, private sets: WheelSet[], private disc: THREE.MeshStandardMaterial | null) {
     this.baseWheelY = sets.map((s) => [s.fl.position.y, s.fr.position.y, s.rl.position.y, s.rr.position.y]);
   }
 
@@ -439,6 +511,12 @@ export class CarVisual {
     const offroad = p.surface === 'grass' || p.surface === 'gravel' ? (Math.random() - 0.5) * 0.03 * Math.min(1, p.speed / 15) : 0;
     this.heave += (-Math.min(0.025, p.u * p.u * 0.0000045) - this.heave) * k; // downforce squat
     const steer = p.steerAngle;
+    if (this.disc && dt > 0) {
+      // discs heat with braking effort at speed and cool slowly; glow above ~40%
+      this.heat += (p.brake * Math.min(1, p.speed / 45) * 0.9 - this.heat * 0.22) * dt;
+      this.heat = THREE.MathUtils.clamp(this.heat, 0, 1);
+      this.disc.emissiveIntensity = Math.max(0, this.heat - 0.4) * 6;
+    }
     this.sets.forEach((s, i) => {
       const spin = p.wheelSpin * s.spinScale;
       const base = this.baseWheelY[i];
@@ -452,6 +530,17 @@ export class CarVisual {
       s.fr.position.y = base[1] + kerbShake * 0.5;
       s.rl.position.y = base[2] + offroad * 0.5;
       s.rr.position.y = base[3] + offroad * 0.5;
+      const [bfl, bfr, brl, brr] = s.brakes;
+      if (bfl) {
+        bfl.rotation.y = steer;
+        bfl.position.y = s.fl.position.y;
+      }
+      if (bfr) {
+        bfr.rotation.y = steer;
+        bfr.position.y = s.fr.position.y;
+      }
+      if (brl) brl.position.y = s.rl.position.y;
+      if (brr) brr.position.y = s.rr.position.y;
     });
   }
 }

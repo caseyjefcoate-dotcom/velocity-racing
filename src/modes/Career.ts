@@ -4,24 +4,26 @@ import { addCredits, grantLivery } from '../state/profile';
 import { NO_UPGRADES, type Upgrades } from '../vehicle/CarSpec';
 import type { RaceResult, RivalDef } from './RaceTypes';
 import type { TimeOfDay } from '../track/TrackDefinition';
+import type { Weather } from '../graphics/Weather';
 
 export interface CalendarRound {
   name: string;
   layoutId: string;
   timeOfDay: TimeOfDay;
   laps: number;
+  weather?: Weather;
 }
 
 export const CALENDAR: CalendarRound[] = [
-  { name: 'Kestrel Valley Opener', layoutId: 'kestrel-gp', timeOfDay: 'day', laps: 3 },
+  { name: 'Kestrel Valley Opener', layoutId: 'kestrel-gp', timeOfDay: 'day', laps: 3, weather: 'cloudy' },
   { name: 'Sandhaven Desert Prix', layoutId: 'sandhaven', timeOfDay: 'day', laps: 3 },
-  { name: 'Port Marena Harbour Race', layoutId: 'port-marena', timeOfDay: 'day', laps: 4 },
-  { name: 'Alpenring Mountain Sprint', layoutId: 'alpenring', timeOfDay: 'day', laps: 4 },
+  { name: 'Port Marena Harbour Race', layoutId: 'port-marena', timeOfDay: 'day', laps: 4, weather: 'rain' },
+  { name: 'Alpenring Mountain Sprint', layoutId: 'alpenring', timeOfDay: 'day', laps: 4, weather: 'overcast' },
   { name: 'Twilight Reverse', layoutId: 'kestrel-rev', timeOfDay: 'sunset', laps: 3 },
   { name: 'Sandhaven Night Run', layoutId: 'sandhaven-rev', timeOfDay: 'sunset', laps: 4 },
   { name: 'Marena Golden Hour', layoutId: 'port-marena', timeOfDay: 'sunset', laps: 5 },
   { name: 'Alpenring Grand Prix', layoutId: 'alpenring', timeOfDay: 'sunset', laps: 5 },
-  { name: 'Autumn Endurance', layoutId: 'kestrel-gp', timeOfDay: 'sunset', laps: 6 },
+  { name: 'Autumn Endurance', layoutId: 'kestrel-gp', timeOfDay: 'sunset', laps: 6, weather: 'rain' },
   { name: 'Season Finale', layoutId: 'kestrel-gp', timeOfDay: 'day', laps: 5 },
 ];
 

@@ -74,6 +74,8 @@ export class RaceSession {
   time = 0; // seconds since lights out
   lightsOn = 0;
   private countdown = 0;
+  /** Dev tooling: let the AI drive the local car (set via the dev-only `__game` hook). */
+  autopilot = false;
   private finishTimer = 0;
   wrongWay = false;
   brakeAssistActive = false;
@@ -251,6 +253,10 @@ export class RaceSession {
           if (!e.ai) e.ai = new AIDriver(0.8, 99, this.profile);
           input = e.ai.drive(e.phys, track, phys, dt, true);
           input.throttle *= 0.6;
+        } else if (this.autopilot && racing) {
+          // dev tooling: AI drives the player's car (trailers / screenshots)
+          if (!e.ai) e.ai = new AIDriver(0.97, 7, this.profile);
+          input = e.ai.drive(e.phys, track, phys, dt, true);
         } else {
           input = racing ? { ...playerInput } : { throttle: 0, brake: 0, steer: 0, handbrake: true };
           if (racing && assists.braking) input = this.applyBrakeAssist(e, input);

@@ -87,24 +87,50 @@ export class TextureFactory {
 
   /** Red/white kerb stripes along V. */
   kerb() {
-    return this.make('kerb', 64, 256, (ctx, w, h) => {
+    return this.make('kerb', 128, 256, (ctx, w, h) => {
       for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = i % 2 ? '#f2f2f2' : '#c8141c';
+        ctx.fillStyle = i % 2 ? '#ecebe6' : '#c4131b';
         ctx.fillRect(0, (i * h) / 4, w, h / 4);
       }
+      // raised ribs across the kerb
+      for (let y = 0; y < h; y += h / 16) {
+        ctx.fillStyle = 'rgba(0,0,0,0.13)';
+        ctx.fillRect(0, y, w, h / 64);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(0, y + h / 64, w, h / 128);
+      }
+      // rubber pick-up near the track edge and grime
+      const g = ctx.createLinearGradient(w, 0, 0, 0);
+      g.addColorStop(0, 'rgba(20,20,22,0.45)');
+      g.addColorStop(0.35, 'rgba(20,20,22,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = 'rgba(0,0,0,0.12)';
-      for (let i = 0; i < 300; i++) ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      for (let i = 0; i < 500; i++) ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     });
   }
 
   grass() {
     const s = Math.max(128, this.size / 2);
     return this.make('grass', s, s, (ctx, w, h) => {
-      this.noise(ctx, w, h, [62, 104, 44], 28, 11);
-      for (let i = 0; i < w * h * 0.02; i++) {
-        const g = 90 + Math.random() * 60;
-        ctx.fillStyle = `rgba(${g * 0.55},${g},${g * 0.4},0.35)`;
-        ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2 + Math.random() * 2);
+      this.noise(ctx, w, h, [128, 136, 104], 30, 11);
+      // soft clumps
+      for (let i = 0; i < 40; i++) {
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w * (0.05 + Math.random() * 0.1));
+        const tone = Math.random() < 0.5 ? '96,112,76' : '150,156,110';
+        g.addColorStop(0, `rgba(${tone},0.35)`);
+        g.addColorStop(1, `rgba(${tone},0)`);
+        ctx.save();
+        ctx.translate(Math.random() * w, Math.random() * h);
+        ctx.fillStyle = g;
+        ctx.fillRect(-w * 0.2, -h * 0.2, w * 0.4, h * 0.4);
+        ctx.restore();
+      }
+      // individual blades
+      for (let i = 0; i < w * h * 0.03; i++) {
+        const g = 100 + Math.random() * 80;
+        ctx.fillStyle = `rgba(${g * 0.8},${g},${g * 0.64},0.4)`;
+        ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2 + Math.random() * 3);
       }
     });
   }
@@ -142,19 +168,44 @@ export class TextureFactory {
   gravel() {
     const s = Math.max(128, this.size / 2);
     return this.make('gravel', s, s, (ctx, w, h) => {
-      this.noise(ctx, w, h, [168, 150, 120], 60, 5);
-      for (let i = 0; i < w * h * 0.03; i++) {
-        const v = 120 + Math.random() * 100;
-        ctx.fillStyle = `rgb(${v},${v * 0.9},${v * 0.75})`;
-        ctx.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5);
+      this.noise(ctx, w, h, [150, 134, 108], 40, 5);
+      const n = w * h * 0.06;
+      for (let i = 0; i < n; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const r = 0.8 + Math.random() * 1.8;
+        const v = 110 + Math.random() * 110;
+        const warm = 0.85 + Math.random() * 0.2;
+        ctx.fillStyle = `rgba(20,16,12,0.35)`;
+        ctx.beginPath();
+        ctx.arc(x + 0.6, y + 0.8, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgb(${v},${v * 0.9 * warm},${v * 0.74 * warm})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
       }
     });
   }
 
+  /** Asphalt run-off: lighter, worn tarmac with faint tyre marks and patch repairs. */
   runoff() {
     const s = Math.max(128, this.size / 2);
     return this.make('runoff', s, s, (ctx, w, h) => {
-      this.noise(ctx, w, h, [72, 92, 128], 22, 13);
+      this.noise(ctx, w, h, [92, 94, 98], 26, 13);
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = `rgba(${70 + Math.random() * 30},${72 + Math.random() * 30},${78 + Math.random() * 30},0.35)`;
+        ctx.fillRect(Math.random() * w, Math.random() * h, w * (0.1 + Math.random() * 0.3), h * (0.05 + Math.random() * 0.2));
+      }
+      ctx.strokeStyle = 'rgba(25,25,28,0.25)';
+      ctx.lineWidth = Math.max(2, w / 64);
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath();
+        const x = Math.random() * w;
+        ctx.moveTo(x, 0);
+        ctx.bezierCurveTo(x + w * 0.2, h * 0.3, x - w * 0.1, h * 0.6, x + w * 0.15, h);
+        ctx.stroke();
+      }
     });
   }
 
@@ -167,20 +218,28 @@ export class TextureFactory {
     });
   }
 
-  /** Barrier wall with a branded band. */
+  /** Concrete barrier wall: weathered concrete, a branded panel band and a red/white top stripe. */
   barrier() {
     return this.make('barrier', 512, 64, (ctx, w, h) => {
-      ctx.fillStyle = '#d9d9d9';
+      this.noise(ctx, w, h, [196, 196, 192], 22, 23);
+      // panel joints
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let x = 0; x < w; x += w / 4) ctx.fillRect(x, 0, 2, h);
+      // streaky grime at the base
+      const g = ctx.createLinearGradient(0, h, 0, h * 0.55);
+      g.addColorStop(0, 'rgba(40,36,30,0.45)');
+      g.addColorStop(1, 'rgba(40,36,30,0)');
+      ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#1a1a1d';
-      ctx.fillRect(0, h * 0.35, w, h * 0.4);
-      ctx.fillStyle = '#d1121b';
-      ctx.fillRect(0, h * 0.75, w, h * 0.08);
+      ctx.fillStyle = '#17181c';
+      ctx.fillRect(0, h * 0.3, w, h * 0.42);
+      ctx.fillStyle = '#c4131b';
+      ctx.fillRect(0, h * 0.06, w, h * 0.1);
       ctx.font = `800 ${h * 0.3}px "Barlow Condensed", Arial Narrow, sans-serif`;
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = '#f2f2f2';
       ctx.textBaseline = 'middle';
-      ctx.fillText('VELOCITY', w * 0.05, h * 0.55);
-      ctx.fillText('VELOCITY', w * 0.55, h * 0.55);
+      ctx.fillText('VELOCITY', w * 0.05, h * 0.52);
+      ctx.fillText('VELOCITY', w * 0.55, h * 0.52);
     });
   }
 
@@ -263,6 +322,42 @@ export class TextureFactory {
         ctx.fillStyle = '#3b3f47';
         ctx.fillRect(x + 8, h * 0.6, w / 4 - 36, h * 0.4);
       }
+    });
+  }
+
+  /** Emissive mask for the garage fronts: strip lights glowing inside each open garage. */
+  garageGlow() {
+    return this.make('garage-glow', 512, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4; i++) {
+        const x = (i * w) / 4 + 10;
+        const g = ctx.createLinearGradient(0, h * 0.18, 0, h * 0.6);
+        g.addColorStop(0, 'rgba(255,255,255,0.75)');
+        g.addColorStop(1, 'rgba(255,255,255,0.05)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x + 4, h * 0.2, w / 4 - 28, h * 0.4);
+      }
+    });
+  }
+
+  /** Braking marker board: 1, 2 or 3 diagonal stripes (100 / 200 / 300 m). */
+  distanceBoard(n: number) {
+    return this.make(`dist-${n}`, 128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#f4f4f4';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#16244f';
+      for (let k = 0; k < n; k++) {
+        const off = (k - (n - 1) / 2) * w * 0.3;
+        ctx.save();
+        ctx.translate(w / 2 + off, h / 2);
+        ctx.rotate(-0.5);
+        ctx.fillRect(-w * 0.07, -h, w * 0.14, h * 2);
+        ctx.restore();
+      }
+      ctx.strokeStyle = '#16244f';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
     });
   }
 

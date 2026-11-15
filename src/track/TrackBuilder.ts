@@ -4,6 +4,8 @@ import { PIT, type Track, type Surface } from './Track';
 import { THEMES } from './Themes';
 import type { TextureFactory } from '../graphics/Textures';
 import type { GraphicsConfig } from '../graphics/GraphicsSettings';
+import { applyWetness } from '../graphics/WetSurface';
+import { applyGroundVariation } from './Terrain';
 
 const CHUNK = 100; // samples per chunk (200 m) so each piece can be frustum-culled
 
@@ -19,7 +21,7 @@ export class TrackBuilder {
   private lights: THREE.MeshStandardMaterial[] = [];
   private materials: THREE.Material[] = [];
 
-  constructor(private track: Track, private tex: TextureFactory, private cfg: GraphicsConfig) {
+  constructor(private track: Track, private tex: TextureFactory, private cfg: GraphicsConfig, private wetness = 0) {
     this.group.name = 'track';
     this.buildSurfaces();
     this.buildWalls();
@@ -93,15 +95,18 @@ export class TrackBuilder {
         envMapIntensity: 0.35,
       }),
     );
+    applyWetness(asphalt, this.wetness);
     this.addChunks((_i) => [hw, 0.03, -hw, 0.03], asphalt, { vScale: 1 / 14, name: 'asphalt' });
 
     const shoulder = this.mat(new THREE.MeshStandardMaterial({ map: this.tex.asphalt(), color: '#8a8a90', roughness: 0.95 }));
+    applyWetness(shoulder, this.wetness);
     const sw = t.shoulder;
     this.addChunks((i) => (t.kerbL[i] ? [hw + t.kerbWidth, 0.02, hw + sw, 0.02] : [hw, 0.02, hw + sw, 0.02]), shoulder, { vScale: 1 / 14, uScale: 0.1, name: 'shoulder' });
     this.addChunks((i) => (t.kerbR[i] ? [-hw - sw, 0.02, -hw - t.kerbWidth, 0.02] : [-hw - sw, 0.02, -hw, 0.02]), shoulder, { vScale: 1 / 14, uScale: 0.1, name: 'shoulder' });
 
     // Kerbs: raised, slightly angled strips
     const kerb = this.mat(new THREE.MeshStandardMaterial({ map: this.tex.kerb(), roughness: 0.6 }));
+    applyWetness(kerb, this.wetness * 0.8, false);
     const kw = t.kerbWidth;
     this.addChunks((i) => (t.kerbL[i] ? [hw + kw, 0.08, hw - 0.05, 0.035] : null), kerb, { vScale: 1 / 6, name: 'kerb' });
     this.addChunks((i) => (t.kerbR[i] ? [-hw + 0.05, 0.035, -hw - kw, 0.08] : null), kerb, { vScale: 1 / 6, name: 'kerb' });
@@ -109,7 +114,7 @@ export class TrackBuilder {
     // Run-off zones beyond the shoulder
     const zoneMat: Partial<Record<Surface, THREE.Material>> = {
       gravel: this.mat(new THREE.MeshStandardMaterial({ map: this.tex.gravel(), roughness: 1 })),
-      runoff: this.mat(new THREE.MeshStandardMaterial({ map: this.tex.runoff(), roughness: 0.9 })),
+      runoff: this.mat(applyWetness(new THREE.MeshStandardMaterial({ map: this.tex.runoff(), roughness: 0.9 }), this.wetness)),
     };
     for (const z of ['gravel', 'runoff'] as const) {
       this.addChunks((i) => (t.zoneL[i] === z ? [t.wallL[i] - 0.3, 0.015, hw + sw, 0.015] : null), zoneMat[z]!, { vScale: 1 / 10, uScale: 3, name: z });
@@ -132,7 +137,7 @@ export class TrackBuilder {
     cz /= t.n;
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(6000, 6000),
-      this.mat(new THREE.MeshStandardMaterial({ map: groundTex, color: theme.groundColor, roughness: 1 })),
+      this.mat(applyGroundVariation(new THREE.MeshStandardMaterial({ map: groundTex, color: theme.groundColor, roughness: 1 }))),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(cx, 0, cz);
@@ -269,6 +274,16 @@ export class TrackBuilder {
     gantry.position.set(t.x[gi], 0, t.z[gi]);
     gantry.rotation.y = t.heading(gi);
     this.group.add(gantry);
+  }
+
+  /** All drivable asphalt merged into one geometry (used for wet-track reflections). */
+  roadGeometry(): THREE.BufferGeometry | null {
+    const parts: THREE.BufferGeometry[] = [];
+    this.group.traverse((o) => {
+      if (o.name === 'asphalt' && (o as THREE.Mesh).isMesh) parts.push((o as THREE.Mesh).geometry);
+    });
+    if (!parts.length) return null;
+    return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g), false);
   }
 
   /** World pose for starting grid slot k (0 = pole). Staggered 2-wide grid behind the line. */

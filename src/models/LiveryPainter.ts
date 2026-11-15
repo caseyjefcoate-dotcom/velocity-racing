@@ -185,18 +185,21 @@ export function drawLiveryPattern(ctx: CanvasRenderingContext2D, l: Livery, w = 
 const patternCache = new Map<string, THREE.CanvasTexture>();
 
 /** Body texture for a livery (cached). */
-export function liveryTexture(l: Livery, anisotropy: number): THREE.CanvasTexture {
-  const hit = patternCache.get(l.id);
+export function liveryTexture(l: Livery, anisotropy: number, scale = 1): THREE.CanvasTexture {
+  const key = `${l.id}@${scale}`;
+  const hit = patternCache.get(key);
   if (hit) return hit;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  drawLiveryPattern(c.getContext('2d')!, l);
+  c.width = W * scale;
+  c.height = H * scale;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(scale, scale); // high presets paint the same design at 2x resolution
+  drawLiveryPattern(ctx, l);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = anisotropy;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  patternCache.set(l.id, t);
+  patternCache.set(key, t);
   return t;
 }
 

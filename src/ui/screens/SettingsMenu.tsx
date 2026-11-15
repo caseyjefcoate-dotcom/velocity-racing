@@ -45,6 +45,18 @@ export function SettingsMenu({ game, onBack, inRace }: { game: Game; onBack: () 
                 options={(['AUTO', 'LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as PresetName[]).map((p) => ({ value: p, label: p }))}
               />
             </Row>
+            {(() => {
+              // advisory only: the chosen preset is always applied
+              const rank = { LOW: 0, MEDIUM: 1, HIGH: 2, ULTRA: 3 } as const;
+              const chosen = s.preset === 'AUTO' ? null : s.preset;
+              if (!chosen || rank[chosen] <= rank[device.recommended]) return null;
+              return (
+                <div className="preset-warning" role="note">
+                  <strong>{chosen} may run slowly on this device.</strong> We recommend {device.recommended} for {device.isChromeOS ? 'this Chromebook' : 'this GPU'}.
+                  {chosen === 'ULTRA' ? ' Ultra adds planar wet-track reflections, ambient occlusion and a 4K shadow map.' : ''} Your choice is kept; switch any time.
+                </div>
+              );
+            })()}
             <div className="preset-table">
               {describePreset(active).map(([k, v]) => (
                 <div key={k}>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { WEATHER_OPTIONS } from '../../graphics/Weather';
 import { ScreenHeader, MenuButton, LiverySwatch } from '../components';
 import { CALENDAR, careerStore, resetCareer, standings, startCareer } from '../../modes/Career';
 import { useStore } from '../../state/store';
@@ -54,6 +55,7 @@ export function CareerMenu({ onBack, onStart, onGarage }: { onBack: () => void; 
       mode: 'career',
       layoutId: round.layoutId,
       timeOfDay: round.timeOfDay,
+      weather: round.weather ?? 'clear',
       laps: round.laps,
       playerName: career.driverName,
       playerLivery: career.teamId,
@@ -78,6 +80,7 @@ export function CareerMenu({ onBack, onStart, onGarage }: { onBack: () => void; 
           <div className="event-meta">
             <span>{getLayout(round.layoutId).short}</span>
             <span>{round.timeOfDay === 'day' ? 'Day' : 'Sunset'}</span>
+            <span>{WEATHER_OPTIONS.find((w) => w.value === (round.weather ?? 'clear'))?.label}</span>
             <span>{round.laps} laps</span>
           </div>
           <div className="stat-row">

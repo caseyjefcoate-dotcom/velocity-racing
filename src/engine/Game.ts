@@ -6,10 +6,15 @@ import { detectDevice } from './DeviceProfile';
 import { PRESETS, type ConcretePreset, type GraphicsConfig, type PresetName } from '../graphics/GraphicsSettings';
 import { TextureFactory } from '../graphics/Textures';
 import { Environment } from '../graphics/Environment';
+import type { Weather } from '../graphics/Weather';
+import { WetReflection } from '../graphics/WetSurface';
+import { Spray } from '../graphics/Spray';
 import { Track } from '../track/Track';
 import { getLayout, type TimeOfDay } from '../track/TrackDefinition';
 import { TrackBuilder } from '../track/TrackBuilder';
 import { Scenery } from '../track/Scenery';
+import { Terrain } from '../track/Terrain';
+import { THEMES } from '../track/Themes';
 import { CarFactory, CarVisual, loadCarAsset, prepareCars } from '../models/CarModel';
 import { profileStore } from '../state/profile';
 import { getLivery } from '../models/Liveries';
@@ -88,8 +93,11 @@ interface World {
   textures: TextureFactory;
   builder: TrackBuilder;
   scenery: Scenery;
+  terrain: Terrain | null;
   env: Environment;
   factory: CarFactory;
+  reflection: WetReflection | null;
+  spray: Spray | null;
 }
 
 export class Game {
@@ -122,7 +130,9 @@ export class Game {
   private resizeObs: ResizeObserver;
   private currentLayout = 'kestrel-gp';
   private currentTod: TimeOfDay = 'day';
+  private currentWeather: Weather = 'clear';
   readonly telemetry: Telemetry;
+  private velTmp = new THREE.Vector3();
 
   constructor(private canvas: HTMLCanvasElement, private emit: (e: GameEvent) => void) {
     this.pipeline = new RenderPipeline(canvas);
@@ -218,21 +228,41 @@ export class Game {
   }
 
   /** Builds (or reuses) the visual world for a layout / time of day / preset. */
-  private ensureWorld(layoutId: string, tod: TimeOfDay) {
-    const key = `${layoutId}|${tod}|${this.cfg.name}`;
+  private ensureWorld(layoutId: string, tod: TimeOfDay, weather: Weather = this.currentWeather) {
+    const key = `${layoutId}|${tod}|${weather}|${this.cfg.name}`;
     if (this.world?.key === key) return;
     this.disposeWorld();
     const cfg = this.cfg;
     const track = this.getTrack(layoutId);
     const textures = new TextureFactory(cfg.textureSize, Math.min(cfg.anisotropy, this.pipeline.renderer.capabilities.getMaxAnisotropy()));
-    const env = new Environment(this.scene, this.pipeline.renderer, cfg, tod, track.layout.theme);
-    const builder = new TrackBuilder(track, textures, cfg);
-    const scenery = new Scenery(track, textures, cfg);
+    const env = new Environment(this.scene, this.pipeline.renderer, cfg, tod, track.layout.theme, weather);
+    const builder = new TrackBuilder(track, textures, cfg, env.wetness);
+    const theme = THEMES[track.layout.theme];
+    const terrain = cfg.terrainCell > 0 ? new Terrain(track, theme, cfg, theme.ground === 'sand' ? textures.sand() : textures.grass()) : null;
+    const scenery = new Scenery(track, textures, cfg, terrain);
     this.scene.add(builder.group, scenery.group);
+    if (terrain) this.scene.add(terrain.group);
+    let reflection: WetReflection | null = null;
+    if (cfg.wetReflectionScale > 0 && env.wetness >= 0.5) {
+      const road = builder.roadGeometry();
+      if (road) {
+        const size = this.reflectionSize();
+        reflection = new WetReflection(road, size.x, size.y, env.wetness);
+        road.dispose();
+        this.scene.add(reflection.mesh);
+      }
+    }
+    let spray: Spray | null = null;
+    if (env.profile.rain > 0 && cfg.sceneryDensity >= 0.8) {
+      spray = new Spray(cfg.name === 'ULTRA' ? 2400 : 1400, env.profile.rain);
+      this.scene.add(spray.points);
+    }
     const factory = new CarFactory(this.asset!, cfg, textures.blob());
-    this.world = { key, track, textures, builder, scenery, env, factory };
+    this.world = { key, track, textures, builder, scenery, terrain, env, factory, reflection, spray };
+    this.syncSpraySize();
     this.currentLayout = layoutId;
     this.currentTod = tod;
+    this.currentWeather = weather;
     this.chase.camera.far = cfg.drawDistance * 1.05;
     this.chase.camera.updateProjectionMatrix();
     this.pipeline.applyConfig(cfg, this.scene, this.chase.camera);
@@ -247,9 +277,12 @@ export class Game {
     this.scene.remove(w.builder.group, w.scenery.group);
     w.builder.dispose();
     w.scenery.dispose();
+    w.terrain?.dispose();
     w.env.dispose();
     w.factory.dispose();
     w.textures.dispose();
+    w.reflection?.dispose();
+    w.spray?.dispose();
     this.scene.clear();
     this.scene.fog = null;
     this.pipeline.renderer.renderLists.dispose();
@@ -305,7 +338,7 @@ export class Game {
   async startRace(config: RaceConfig) {
     this.emit({ type: 'loading', text: 'Preparing grid' });
     await nextFrame();
-    this.ensureWorld(config.layoutId, config.timeOfDay);
+    this.ensureWorld(config.layoutId, config.timeOfDay, config.weather ?? 'clear');
     const w = this.world!;
     const carIds = [config.playerCar, config.aiCar, ...(config.online?.entrants.map((e) => e.carId) ?? [])];
     await prepareCars(carIds).catch((err) => console.warn('Car model failed to load, using VF-26', err));
@@ -422,12 +455,28 @@ export class Game {
     }
   }
 
+  private syncSpraySize() {
+    this.world?.spray?.setViewportHeight(this.pipeline.renderer.domElement.height || 720);
+  }
+
+  /** Wet-track mirror texture size: a preset-defined fraction of the drawing buffer. */
+  private reflectionSize() {
+    const el = this.canvas.parentElement ?? this.canvas;
+    const k = this.cfg.wetReflectionScale * Math.min(window.devicePixelRatio || 1, this.cfg.maxPixelRatio);
+    return new THREE.Vector2((el.clientWidth || window.innerWidth) * k, (el.clientHeight || window.innerHeight) * k);
+  }
+
   private resize() {
     const el = this.canvas.parentElement ?? this.canvas;
     const w = el.clientWidth || window.innerWidth;
     const h = el.clientHeight || window.innerHeight;
     this.pipeline.resize(w, h);
     this.chase.resize(w / h);
+    if (this.world?.reflection) {
+      const s = this.reflectionSize();
+      this.world.reflection.setSize(s.x, s.y);
+    }
+    this.syncSpraySize();
   }
 
   private loop = () => {
@@ -442,9 +491,11 @@ export class Game {
     else if (this.showcase) {
       const p = this.showcase.phys;
       this.chase.orbit(new THREE.Vector3(p.x, 0, p.z), this.clock, 8.5, 2.4);
-      w.env.follow(new THREE.Vector3(p.x, 0, p.z));
+      w.env.follow(new THREE.Vector3(p.x, 0, p.z), this.chase.camera, this.clock);
     }
 
+    w.scenery.update(this.clock);
+    this.world?.reflection?.arm();
     this.pipeline.render(this.scene, this.chase.camera);
     this.pipeline.updateDynamicResolution(ms, dt);
     const info = this.pipeline.renderer.info.render;
@@ -455,10 +506,90 @@ export class Game {
     this.telemetry.triangles = info.triangles;
   };
 
+  /** Dev tooling: the AI drives the player's car in the current race (for recording footage). */
+  setAutopilot(on: boolean) {
+    if (this.session) this.session.autopilot = on;
+  }
+
+  /**
+   * Dev tooling: renders the same AI-driven lap on each preset and reports
+   * world build time, GPU-synced frame time, draw calls, triangles and memory.
+   */
+  async benchmark(layoutId = 'kestrel-gp', presets: ConcretePreset[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'], views = 24) {
+    const out: Record<string, unknown>[] = [];
+    const gl = this.pipeline.renderer.getContext();
+    const px = new Uint8Array(4);
+    const dyn = this.pipeline.dynamicEnabled;
+    this.pipeline.dynamicEnabled = false;
+    for (const p of presets) {
+      this.cfg = PRESETS[p];
+      this.disposeWorld();
+      const t0 = performance.now();
+      this.ensureWorld(layoutId, this.currentTod);
+      const build = performance.now() - t0;
+      await this.startRace({
+        mode: 'quick', layoutId, timeOfDay: this.currentTod, laps: 1, playerName: 'Bench', playerLivery: settingsStore.get().garageLivery,
+        upgrades: { engine: 0, aero: 0, brakes: 0, grip: 0 }, rivals: [], difficulty: 0.95, handling: 'arcade', playerCar: 'vf26', aiCar: 'vf26',
+      });
+      this.setAutopilot(true);
+      this.simulate(9);
+      let total = 0;
+      let worst = 0;
+      let calls = 0;
+      let tris = 0;
+      // GPU time per frame via timer queries when available, else CPU+sync time
+      const gl2 = gl as WebGL2RenderingContext;
+      const timer = gl2.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number } | null;
+      let cpu = 0;
+      for (let v = 0; v < views; v++) {
+        this.simulate(2.5);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const q = timer ? gl2.createQuery() : null;
+        if (q && timer) gl2.beginQuery(timer.TIME_ELAPSED_EXT, q);
+        const a = performance.now();
+        this.world?.reflection?.arm();
+        this.pipeline.render(this.scene, this.chase.camera);
+        cpu += performance.now() - a;
+        if (q && timer) gl2.endQuery(timer.TIME_ELAPSED_EXT);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let ms = performance.now() - a;
+        if (q) {
+          for (let tries = 0; tries < 50 && !gl2.getQueryParameter(q, gl2.QUERY_RESULT_AVAILABLE); tries++) await new Promise((r) => setTimeout(r, 5));
+          if (gl2.getQueryParameter(q, gl2.QUERY_RESULT_AVAILABLE)) ms = (gl2.getQueryParameter(q, gl2.QUERY_RESULT) as number) / 1e6;
+          gl2.deleteQuery(q);
+        }
+        total += ms;
+        worst = Math.max(worst, ms);
+        calls += this.pipeline.renderer.info.render.calls;
+        tris += this.pipeline.renderer.info.render.triangles;
+      }
+      const mem = this.pipeline.renderer.info.memory;
+      const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+      out.push({
+        preset: p,
+        buildMs: Math.round(build),
+        gpuMs: +(total / views).toFixed(2),
+        cpuMs: +(cpu / views).toFixed(2),
+        worstGpuMs: +worst.toFixed(2),
+        drawCalls: Math.round(calls / views),
+        trianglesK: Math.round(tris / views / 1000),
+        geometries: mem.geometries,
+        textures: mem.textures,
+        heapMB: heap ? Math.round(heap / 1048576) : null,
+        canvas: `${this.pipeline.renderer.domElement.width}x${this.pipeline.renderer.domElement.height}`,
+      });
+    }
+    this.pipeline.dynamicEnabled = dyn;
+    this.cfg = PRESETS[this.resolvePreset(this.settings.preset)];
+    this.showMenu();
+    return out;
+  }
+
   /** Advances the race with a fixed timestep independent of rAF (automated tests / dev tooling). */
   simulate(seconds: number, dt = 1 / 60) {
     if (this.mode !== 'race' || !this.session) return;
     for (let t = 0; t < seconds; t += dt) this.updateRace(dt);
+    this.world?.reflection?.arm();
     this.pipeline.render(this.scene, this.chase.camera);
   }
 
@@ -485,13 +616,16 @@ export class Game {
       this.audio.updatePlayer(p, true);
     }
     for (const e of session.entrants) this.visuals.get(e.id)?.sync(e.phys, this.paused ? 0 : dt);
+    if (w.spray && !this.paused) w.spray.update(dt, session.entrants.filter((e) => !e.disconnected).map((e) => e.phys));
     const player = session.player;
     this.chase.update(player.phys, this.paused ? 0.0001 : dt);
     if (!this.paused) {
       const others = session.entrants.filter((e) => e !== player && !e.disconnected).map((e) => ({ id: e.id, phys: e.phys }));
       this.audio.updateOthers(this.chase.camera, others, dt);
     }
-    w.env.follow(new THREE.Vector3(player.phys.x, 0, player.phys.z));
+    const ph = player.phys;
+    this.velTmp.set(Math.sin(ph.heading) * ph.u, 0, Math.cos(ph.heading) * ph.u);
+    w.env.follow(new THREE.Vector3(ph.x, 0, ph.z), this.chase.camera, this.clock, this.velTmp);
 
     // lap events
     if (player.lastLap !== null && player.lastLap !== this.lastPlayerLap) {

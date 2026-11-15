@@ -9,6 +9,7 @@ import { getCar } from '../../vehicle/CarCatalog';
 import { COMPOUNDS, COMPOUND_ORDER, type Compound, type TyreWearSetting } from '../../vehicle/Tyres';
 import { recordsStore, settingsStore } from '../../state/settings';
 import { useStore } from '../../state/store';
+import { WEATHER_OPTIONS, type Weather } from '../../graphics/Weather';
 
 export function PlayMenu({ onBack, onStart }: { onBack: () => void; onStart: (c: RaceConfig) => void }) {
   const settings = useStore(settingsStore);
@@ -18,6 +19,7 @@ export function PlayMenu({ onBack, onStart }: { onBack: () => void; onStart: (c:
   const [mode, setMode] = useState<Exclude<RaceMode, 'career' | 'online'>>('quick');
   const [layoutId, setLayout] = useState(LAYOUTS[0].id);
   const [tod, setTod] = useState<TimeOfDay>('day');
+  const [weather, setWeather] = useState<Weather>('clear');
   const [laps, setLaps] = useState(3);
   const [opponents, setOpponents] = useState(7);
   const [difficulty, setDifficulty] = useState(0.92);
@@ -32,6 +34,7 @@ export function PlayMenu({ onBack, onStart }: { onBack: () => void; onStart: (c:
       mode,
       layoutId,
       timeOfDay: tod,
+      weather,
       laps,
       playerName: settings.driverName,
       playerLivery: settings.garageLivery,
@@ -63,6 +66,9 @@ export function PlayMenu({ onBack, onStart }: { onBack: () => void; onStart: (c:
         </div>
         <Row label="Time of day">
           <Segmented value={tod} onChange={setTod} options={[{ value: 'day', label: 'Day' }, { value: 'sunset', label: 'Sunset' }]} />
+        </Row>
+        <Row label="Weather" hint={weather === 'rain' ? 'Wet track look and spray. Grip is unchanged' : undefined}>
+          <Segmented value={weather} onChange={setWeather} options={WEATHER_OPTIONS} />
         </Row>
         <Row label="Tyre wear" hint={tyreWear === 'off' ? 'Tyres never wear: no need to pit' : 'Worn tyres lose grip. Press B to pit, T to pick tyres'}>
           <Segmented value={tyreWear} onChange={setTyreWear} options={[{ value: 'off', label: 'Off' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }]} />

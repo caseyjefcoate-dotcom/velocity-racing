@@ -27,6 +27,14 @@ const MATERIALS = {
   helmet: { color: [0.9, 0.9, 0.9], metallic: 0.2, roughness: 0.25 },
   visor: { color: [0.02, 0.02, 0.03], metallic: 0.9, roughness: 0.08 },
   rain_light: { color: [0.4, 0.0, 0.0], metallic: 0.0, roughness: 0.4, emissive: [1.0, 0.05, 0.05] },
+  // detail materials (the game swaps in textured / procedural versions)
+  tyre_wall: { color: [0.9, 0.9, 0.9], metallic: 0.0, roughness: 0.8 },
+  brake_disc: { color: [0.16, 0.16, 0.17], metallic: 0.7, roughness: 0.55 },
+  caliper: { color: [0.85, 0.62, 0.12], metallic: 0.4, roughness: 0.35 },
+  mirror: { color: [0.9, 0.9, 0.92], metallic: 1.0, roughness: 0.03 },
+  suit: { color: [0.1, 0.1, 0.12], metallic: 0.0, roughness: 0.7 },
+  display: { color: [0.02, 0.05, 0.08], metallic: 0.0, roughness: 0.2, emissive: [0.1, 0.45, 0.7] },
+  exhaust: { color: [0.32, 0.3, 0.28], metallic: 1.0, roughness: 0.38 },
 };
 
 // ---------- geometry helpers ----------
@@ -392,6 +400,97 @@ function buildBody(detail) {
   ];
   for (const [a, b] of susp) both('carbon', rod(a, b, r, hi ? 6 : 4));
 
+  // ---------- detail pass (aero furniture, cockpit, mechanical parts) ----------
+  // Nose pillars joining the nose to the front wing mainplane
+  both('carbon', sidePlate([[2.62, 0.13], [2.38, 0.13], [2.3, 0.26], [2.55, 0.26]], 0.014, 0.07));
+  // Front wing footplates under each endplate, and a fourth (top) flap element
+  both('carbon', topPlate([[0.88, 3.02], [1.0, 3.02], [1.0, 2.5], [0.88, 2.5]], 0.012, 0.065));
+  fw({ m: 'livery_secondary', chord: 0.12, thickness: 0.08, span: 1.7, leZ: 2.56, y: 0.3, angleDeg: 42 });
+  // Endplate canards
+  both('livery_accent', topPlate([[0.95, 2.86], [1.07, 2.8], [1.07, 2.68], [0.95, 2.66]], 0.01, 0.27));
+
+  // Bargeboards / sidepod undercut vanes (carbon) and floor-edge fences
+  for (const [z0, h, x] of [[1.12, 0.3, 0.42], [1.02, 0.26, 0.5], [0.92, 0.22, 0.58]]) {
+    both('carbon', sidePlate([[z0, 0.07], [z0 - 0.42, 0.07], [z0 - 0.42, h * 0.55], [z0 - 0.05, h]], 0.01, x));
+  }
+  if (hi) {
+    for (const x of [0.62, 0.68, 0.74]) both('carbon', sidePlate([[0.62, 0.07], [0.3, 0.07], [0.32, 0.13], [0.6, 0.11]], 0.008, x));
+  }
+  // Floor edge wing + strakes along the floor perimeter
+  both('carbon', topPlate([[0.8, 0.5], [0.9, 0.42], [0.9, -0.9], [0.84, -0.95]], 0.012, 0.13));
+
+  // Sidepod cooling louvres (dark slats on the top of each sidepod)
+  if (hi) {
+    for (let k = 0; k < 6; k++) {
+      const z = -0.25 - k * 0.09;
+      const slat = new THREE.BoxGeometry(0.18, 0.008, 0.035);
+      slat.rotateX(-0.5);
+      slat.translate(0.5, 0.505 - k * 0.012, z);
+      both('dark', slat);
+    }
+  }
+
+  // Engine cover spine bulge + exhaust
+  add('exhaust', new THREE.CylinderGeometry(0.05, 0.055, 0.2, hi ? 16 : 8).rotateX(Math.PI / 2).translate(0, 0.33, -2.24));
+  add('dark', new THREE.CylinderGeometry(0.035, 0.035, 0.205, hi ? 12 : 6).rotateX(Math.PI / 2).translate(0, 0.33, -2.245));
+
+  // T-cam pod on top of the airbox, and pitot sensors on the nose
+  add('livery_secondary', loft([
+    { z: -0.15, cy: 1.0, hw: 0.03, hh: 0.025 },
+    { z: -0.32, cy: 1.0, hw: 0.04, hh: 0.035 },
+    { z: -0.45, cy: 0.99, hw: 0.03, hh: 0.025 },
+  ], { radial: hi ? 12 : 6, subdiv: 2 }).body);
+  add('carbon', rod([0, 0.97, -0.3], [0, 1.0, -0.3], 0.008, 4));
+  if (hi) add('metal', rod([0, 0.27, 2.9], [0, 0.27, 3.08], 0.006, 5));
+
+  // Rear wing: DRS actuator, swan-neck pylon, endplate louvres
+  add('carbon', new THREE.BoxGeometry(0.06, 0.12, 0.08).translate(0, 0.92, -2.2));
+  add('carbon', sidePlate([[-2.0, 0.86], [-2.12, 0.9], [-2.18, 0.98], [-2.25, 0.98], [-2.18, 0.86], [-2.06, 0.8]], 0.02, 0.08));
+  add('carbon', sidePlate([[-2.0, 0.86], [-2.12, 0.9], [-2.18, 0.98], [-2.25, 0.98], [-2.18, 0.86], [-2.06, 0.8]], 0.02, -0.08));
+  if (hi) {
+    for (let k = 0; k < 5; k++) {
+      const y = 0.58 + k * 0.07;
+      const l = new THREE.BoxGeometry(0.02, 0.012, 0.2);
+      l.translate(0.53, y, -2.3);
+      both('dark', l);
+    }
+  }
+
+  // Halo fairing (wider aero cover on the central pillar)
+  add('halo', loft([
+    { z: 0.62, cy: 0.71, hw: 0.03, hh: 0.02 },
+    { z: 0.52, cy: 0.81, hw: 0.04, hh: 0.025 },
+    { z: 0.42, cy: 0.86, hw: 0.035, hh: 0.02 },
+  ], { radial: hi ? 10 : 6, subdiv: 2 }).body);
+
+  // Mirror housings with reflective glass
+  if (hi) {
+    const glass = new THREE.PlaneGeometry(0.115, 0.04);
+    glass.rotateY(Math.PI);
+    glass.translate(0.47, 0.76, 0.399);
+    both('mirror', glass);
+  }
+
+  // Cockpit: steering wheel with display, driver's shoulders and HANS collar
+  const wheelRim = new THREE.BoxGeometry(0.26, 0.11, 0.035);
+  wheelRim.rotateX(-0.35);
+  wheelRim.translate(0, 0.69, 0.28);
+  add('carbon', wheelRim);
+  if (hi) {
+    const screen = new THREE.PlaneGeometry(0.1, 0.045);
+    screen.rotateX(-0.35);
+    screen.rotateY(Math.PI);
+    screen.translate(0, 0.7, 0.26);
+    add('display', screen);
+    for (const x of [-0.13, 0.13]) add('carbon', new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8).rotateX(-0.35).translate(x, 0.68, 0.285));
+  }
+  add('suit', loft([
+    { z: 0.05, cy: 0.69, hw: 0.17, hh: 0.06 },
+    { z: -0.1, cy: 0.71, hw: 0.2, hh: 0.07 },
+    { z: -0.22, cy: 0.7, hw: 0.17, hh: 0.06 },
+  ], { radial: hi ? 16 : 8, subdiv: 2 }).body);
+  add('carbon', new THREE.TorusGeometry(0.11, 0.025, hi ? 8 : 4, hi ? 20 : 8, Math.PI).rotateX(Math.PI / 2).translate(0, 0.76, -0.13));
+
   return mergeByMaterial(parts);
 }
 
@@ -402,6 +501,7 @@ function buildWheel(detail, width) {
   const rimR = 0.235;
   const w = width;
   const c = 0.045;
+  // tyre carcass: tread + rounded shoulders + sidewalls down to the bead
   const prof = [new THREE.Vector2(rimR, -w / 2), new THREE.Vector2(R - c, -w / 2)];
   const arc = (cx, cy, a0, a1) => {
     const n = hi ? 6 : 2;
@@ -418,31 +518,82 @@ function buildWheel(detail, width) {
 
   const parts = [{ m: 'tyre', g: tyre }];
   // compound band on both sidewalls
-  const band = (y, outwardPositive) => {
-    const pts = outwardPositive
-      ? [new THREE.Vector2(0.3, y), new THREE.Vector2(0.272, y)]
-      : [new THREE.Vector2(0.272, y), new THREE.Vector2(0.3, y)];
+  const ring = (r0, r1, y, outwardPositive) => {
+    const pts = outwardPositive ? [new THREE.Vector2(r1, y), new THREE.Vector2(r0, y)] : [new THREE.Vector2(r0, y), new THREE.Vector2(r1, y)];
     return new THREE.LatheGeometry(pts, segs);
   };
-  parts.push({ m: 'tyre_band', g: band(w / 2 + 0.002, true) });
-  parts.push({ m: 'tyre_band', g: band(-w / 2 - 0.002, false) });
-  // wheel covers (dish) both faces + hub nut
-  const cover = (sign) => {
-    const pts = [
-      new THREE.Vector2(rimR + 0.004, sign * (w / 2 - 0.004)),
-      new THREE.Vector2(0.2, sign * (w / 2 - 0.03)),
-      new THREE.Vector2(0.07, sign * (w / 2 - 0.05)),
-      new THREE.Vector2(0.03, sign * (w / 2 - 0.035)),
-      new THREE.Vector2(0.001, sign * (w / 2 - 0.035)),
-    ];
-    if (sign < 0) pts.reverse();
-    return new THREE.LatheGeometry(pts, segs);
-  };
-  parts.push({ m: 'rim', g: cover(1) });
-  parts.push({ m: 'rim', g: cover(-1) });
-  const nut = new THREE.CylinderGeometry(0.035, 0.035, w - 0.05, hi ? 12 : 6);
+  parts.push({ m: 'tyre_band', g: ring(0.272, 0.3, w / 2 + 0.002, true) });
+  parts.push({ m: 'tyre_band', g: ring(0.272, 0.3, -w / 2 - 0.002, false) });
+  if (hi) {
+    // sidewall lettering ring (u = around the tyre, v = radial) — textured in game
+    parts.push({ m: 'tyre_wall', g: ring(0.238, 0.27, w / 2 + 0.003, true) });
+    parts.push({ m: 'tyre_wall', g: ring(0.238, 0.27, -w / 2 - 0.003, false) });
+  }
+
+  // rim barrel (visible through the spokes) and outer lip
+  const barrel = new THREE.LatheGeometry(
+    [new THREE.Vector2(rimR - 0.004, w / 2 - 0.01), new THREE.Vector2(rimR - 0.012, w / 2 - 0.05), new THREE.Vector2(rimR - 0.012, -w / 2 + 0.05), new THREE.Vector2(rimR - 0.004, -w / 2 + 0.01)].reverse(),
+    segs,
+  );
+  parts.push({ m: 'rim', g: barrel });
+  for (const s of [1, -1]) {
+    const lipPts = [new THREE.Vector2(rimR + 0.006, s * (w / 2 - 0.002)), new THREE.Vector2(rimR - 0.014, s * (w / 2 - 0.012))];
+    if (s < 0) lipPts.reverse();
+    parts.push({ m: 'metal', g: new THREE.LatheGeometry(lipPts, segs) });
+  }
+  // spokes on both faces (10-spoke forged wheel), hub and centre-lock nut
+  const spokes = hi ? 10 : 6;
+  for (const s of [1, -1]) {
+    const face = s * (w / 2 - 0.045);
+    for (let k = 0; k < spokes; k++) {
+      const a = (k / spokes) * Math.PI * 2;
+      // built in the lathe frame (axle = y): radial along x, then spun about the axle
+      const sp = new THREE.BoxGeometry(0.17, 0.018, hi ? 0.026 : 0.032);
+      sp.translate(0.055 + 0.085, face, 0);
+      sp.rotateY(a);
+      parts.push({ m: 'rim', g: sp });
+    }
+    const hub = new THREE.CylinderGeometry(0.065, 0.075, 0.03, hi ? 20 : 8);
+    hub.translate(0, face, 0);
+    parts.push({ m: 'rim', g: hub });
+  }
+  const nut = new THREE.CylinderGeometry(0.032, 0.032, w - 0.04, hi ? 6 : 6);
   parts.push({ m: 'metal', g: nut });
+  // brake disc spins with the wheel (ventilated carbon-ceramic look)
+  const disc = new THREE.CylinderGeometry(0.165, 0.165, 0.032, hi ? 32 : 12, 1, false);
+  parts.push({ m: 'brake_disc', g: disc });
+  const discHub = new THREE.CylinderGeometry(0.09, 0.09, 0.04, hi ? 16 : 8);
+  parts.push({ m: 'dark', g: discHub });
+
   for (const p of parts) p.g.rotateZ(-Math.PI / 2);
+  const out = parts;
+  return mergeByMaterial(out);
+}
+
+/** Non-spinning parts at each corner: brake caliper and the brake-duct drum. They steer with the front wheels. */
+function buildBrake(detail, width, side) {
+  const hi = detail === 0;
+  const parts = [];
+  // caliper wraps the disc at the trailing top edge
+  const cal = new THREE.BoxGeometry(0.06, 0.13, 0.07);
+  cal.translate(0, 0.0, 0);
+  cal.rotateX(-0.6);
+  cal.translate(0, 0.13, -0.08);
+  parts.push({ m: 'caliper', g: cal });
+  // brake duct drum on the inboard side (carbon), open toward the wheel
+  const inboard = -side * (width / 2 - 0.02);
+  const drum = new THREE.CylinderGeometry(0.2, 0.2, 0.09, hi ? 28 : 10, 1, true);
+  drum.rotateZ(Math.PI / 2);
+  drum.translate(inboard - side * 0.07, 0, 0);
+  parts.push({ m: 'carbon', g: drum });
+  const back = new THREE.CircleGeometry(0.2, hi ? 28 : 10);
+  back.rotateY((side * Math.PI) / 2);
+  back.translate(inboard - side * 0.115, 0, 0);
+  parts.push({ m: 'carbon', g: back });
+  // the duct scoop at the front of the drum
+  const scoop = new THREE.BoxGeometry(0.08, 0.12, 0.12);
+  scoop.translate(inboard - side * 0.09, -0.05, 0.2);
+  parts.push({ m: 'carbon', g: scoop });
   return mergeByMaterial(parts);
 }
 
@@ -458,6 +609,10 @@ function buildCar(detail) {
       wheel('wheel_FR', -0.8, FRONT_AXLE_Z, front),
       wheel('wheel_RL', 0.78, REAR_AXLE_Z, rear),
       wheel('wheel_RR', -0.78, REAR_AXLE_Z, rear),
+      wheel('brake_FL', 0.8, FRONT_AXLE_Z, buildBrake(detail, 0.3, 1)),
+      wheel('brake_FR', -0.8, FRONT_AXLE_Z, buildBrake(detail, 0.3, -1)),
+      wheel('brake_RL', 0.78, REAR_AXLE_Z, buildBrake(detail, 0.4, 1)),
+      wheel('brake_RR', -0.78, REAR_AXLE_Z, buildBrake(detail, 0.4, -1)),
     ],
   };
 }

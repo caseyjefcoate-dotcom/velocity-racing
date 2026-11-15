@@ -33,6 +33,16 @@ export interface GraphicsConfig {
   carLodDistance: number;
   distantHills: boolean;
   blobShadows: boolean;
+  /** Screen-space ambient occlusion (GTAO). */
+  ambientOcclusion: boolean;
+  /** Planar reflections on a wet track, as a fraction of render resolution (0 = off). */
+  wetReflectionScale: number;
+  /** Subtle lens vignette + contrast grade. */
+  grade: boolean;
+  /** Rolling terrain mesh around the circuit (vertex resolution in metres, 0 = flat ground). */
+  terrainCell: number;
+  /** 3D spectators in grandstands (instanced); otherwise a painted crowd. */
+  crowd3d: boolean;
 }
 
 export const PRESETS: Record<ConcretePreset, GraphicsConfig> = {
@@ -58,6 +68,11 @@ export const PRESETS: Record<ConcretePreset, GraphicsConfig> = {
     drawDistance: 900,
     carLodDistance: 25,
     distantHills: false,
+    ambientOcclusion: false,
+    wetReflectionScale: 0,
+    grade: false,
+    terrainCell: 0,
+    crowd3d: false,
     blobShadows: true,
   },
   MEDIUM: {
@@ -82,6 +97,11 @@ export const PRESETS: Record<ConcretePreset, GraphicsConfig> = {
     drawDistance: 1600,
     carLodDistance: 45,
     distantHills: true,
+    ambientOcclusion: false,
+    wetReflectionScale: 0,
+    grade: false,
+    terrainCell: 40,
+    crowd3d: false,
     blobShadows: false,
   },
   HIGH: {
@@ -106,6 +126,11 @@ export const PRESETS: Record<ConcretePreset, GraphicsConfig> = {
     drawDistance: 2500,
     carLodDistance: 80,
     distantHills: true,
+    ambientOcclusion: false,
+    wetReflectionScale: 0.35,
+    grade: true,
+    terrainCell: 24,
+    crowd3d: true,
     blobShadows: false,
   },
   ULTRA: {
@@ -130,6 +155,11 @@ export const PRESETS: Record<ConcretePreset, GraphicsConfig> = {
     drawDistance: 3500,
     carLodDistance: 140,
     distantHills: true,
+    ambientOcclusion: true,
+    wetReflectionScale: 0.6,
+    grade: true,
+    terrainCell: 14,
+    crowd3d: true,
     blobShadows: false,
   },
 };
@@ -141,7 +171,10 @@ export function describePreset(c: GraphicsConfig): [string, string][] {
     ['Textures', `${c.textureSize}px, ${c.anisotropy}x anisotropic`],
     ['Reflections', c.envReflections ? (c.physicalCarPaint ? 'IBL + clearcoat paint' : 'IBL') : 'Off'],
     ['Sky', c.sky === 'atmospheric' ? 'Atmospheric scattering' : 'Gradient'],
-    ['Post-processing', c.postProcessing ? [c.bloom && 'Bloom', c.smaa && 'SMAA'].filter(Boolean).join(' + ') : 'Off'],
+    ['Post-processing', c.postProcessing ? [c.bloom && 'Bloom', c.ambientOcclusion && 'GTAO', c.grade && 'Grade', c.smaa && 'SMAA'].filter(Boolean).join(' + ') : 'Off'],
+    ['Wet reflections', c.wetReflectionScale > 0 ? `Planar ${Math.round(c.wetReflectionScale * 100)}%` : 'Sky only'],
+    ['Terrain', c.terrainCell > 0 ? `Rolling, ${c.terrainCell} m mesh` : 'Flat'],
+    ['Crowd', c.crowd3d ? '3D spectators' : 'Painted'],
     ['Scenery density', `${Math.round(c.sceneryDensity * 100)}%`],
     ['Draw distance', `${c.drawDistance} m`],
   ];

@@ -19,6 +19,8 @@ export interface LobbySettings {
   equalCars: boolean;
   /** Tyre wear; pit stops matter when it is on. */
   tyreWear: 'off' | 'normal' | 'high';
+  /** Visual weather (cosmetic). Optional so older servers/clients still interoperate. */
+  weather?: 'clear' | 'cloudy' | 'overcast' | 'rain';
 }
 
 export const DEFAULT_SETTINGS: LobbySettings = {
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: LobbySettings = {
   handling: 'arcade',
   equalCars: true,
   tyreWear: 'normal',
+  weather: 'clear',
 };
 
 export interface LobbyPlayer {
@@ -101,5 +104,6 @@ export function sanitizeSettings(s: Partial<LobbySettings>, layoutIds: string[])
     handling: s.handling === 'sim' ? 'sim' : 'arcade',
     equalCars: s.equalCars !== false,
     tyreWear: s.tyreWear === 'off' || s.tyreWear === 'high' ? s.tyreWear : 'normal',
+    weather: s.weather === 'cloudy' || s.weather === 'overcast' || s.weather === 'rain' ? s.weather : 'clear',
   };
 }

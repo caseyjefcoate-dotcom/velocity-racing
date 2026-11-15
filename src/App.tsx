@@ -40,6 +40,7 @@ function onlineConfig(p: StartPayload): RaceConfig | null {
     mode: 'online',
     layoutId: p.settings.layoutId,
     timeOfDay: p.settings.timeOfDay,
+    weather: p.settings.weather ?? 'clear',
     laps: p.settings.laps,
     playerName: me.name,
     playerLivery: me.liveryId,

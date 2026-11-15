@@ -328,3 +328,17 @@ code { font-family: ui-monospace, monospace; font-size: 13px; background: #1c1c2
 .credits-link { font-family: var(--cond); letter-spacing: 0.1em; text-transform: uppercase; font-size: 15px; text-decoration: none; color: var(--muted); }
 .credits-link:hover { color: #fff; }
 
+
+.preset-warning {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-left: 3px solid #f5a524;
+  background: rgba(245, 165, 36, 0.1);
+  color: #f3e3c4;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 4px;
+}
+.preset-warning strong {
+  color: #ffd27a;
+}

@@ -1,4 +1,5 @@
 import type { TimeOfDay } from '../track/TrackDefinition';
+import type { Weather } from '../graphics/Weather';
 import type { Handling, Upgrades } from '../vehicle/CarSpec';
 import type { Compound, TyreWearSetting } from '../vehicle/Tyres';
 
@@ -15,6 +16,8 @@ export interface RaceConfig {
   mode: RaceMode;
   layoutId: string;
   timeOfDay: TimeOfDay;
+  /** Visual weather (cosmetic only). Defaults to clear. */
+  weather?: Weather;
   laps: number;
   playerName: string;
   playerLivery: string;
