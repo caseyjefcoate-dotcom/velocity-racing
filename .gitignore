@@ -11,6 +11,7 @@ server/.wrangler/
 .env
 .env.*
 !.env.example
+!.env.production
 
 # editor / OS / tooling
 .claude/
