@@ -44,6 +44,7 @@ input { font: inherit; }
 .main-menu { justify-content: space-between; }
 .main-left { max-width: 440px; margin-top: 4vh; }
 .tagline { color: var(--muted); font-family: var(--cond); font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; margin: 10px 0 36px; }
+.studio-line { color: var(--muted); font-family: var(--cond); font-size: 13px; letter-spacing: 0.3em; text-transform: uppercase; margin: -30px 0 30px; opacity: 0.8; }
 .main-nav { display: flex; flex-direction: column; gap: 10px; }
 .main-footer { display: flex; flex-wrap: wrap; gap: 8px 28px; font-family: var(--cond); letter-spacing: 0.06em; color: var(--muted); font-size: 15px; text-transform: uppercase; }
 
@@ -410,6 +411,7 @@ html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent
   .screen { padding: 14px calc(14px + env(safe-area-inset-right)) 14px calc(14px + env(safe-area-inset-left)); }
   .logo-text { font-size: 40px; }
   .tagline { font-size: 16px; margin: 6px 0 16px; }
+  .studio-line { font-size: 11px; margin: -12px 0 14px; }
   .menu-btn { padding: 10px 16px; }
   .menu-btn-label { font-size: 22px; }
   .main-left { margin-top: 0; }

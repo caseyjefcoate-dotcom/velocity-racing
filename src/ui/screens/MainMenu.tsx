@@ -18,6 +18,7 @@ export function MainMenu({ go }: { go: (s: Screen) => void }) {
       <div className="main-left">
         <Logo />
         <p className="tagline">Formula racing. Built for the browser.</p>
+        <p className="studio-line">A DriveAxis Studio game</p>
         <nav className="main-nav">
           <MenuButton primary label="PLAY" detail="Quick race · Time trial" onClick={() => go('play')} />
           <MenuButton
