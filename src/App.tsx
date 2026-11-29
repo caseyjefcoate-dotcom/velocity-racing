@@ -12,6 +12,7 @@ import { Results } from './ui/screens/Results';
 import { Credits } from './ui/screens/Credits';
 import { HUD } from './ui/hud/HUD';
 import { PauseMenu } from './ui/hud/PauseMenu';
+import { TouchControls, RotatePrompt, useTouchEnabled } from './ui/hud/TouchControls';
 import { net, netStore, type StartPayload } from './net/NetClient';
 import { carUpgrades, addCredits, migrateProfile, migrateProfileV2 } from './state/profile';
 import { careerStore } from './modes/Career';
@@ -57,6 +58,18 @@ function onlineConfig(p: StartPayload): RaceConfig | null {
   };
 }
 
+const TIPS = [
+  'Press C to switch between chase, T-cam and cockpit views.',
+  'Golden hour and Evening make the best photos: try them in Play.',
+  'Brake in a straight line, then turn: trail braking comes later.',
+  'Graphics on Auto learn from your frame rate and settle on the smoothest preset.',
+  'In the rain, the spray from the car ahead hides the braking point: leave a gap.',
+  'Press B to box this lap and T to choose your next tyres.',
+  'On a phone, try Tilt steering in Settings, or Auto accelerate to just steer and brake.',
+];
+// one tip per visit
+const LOADING_TIP = TIPS[Math.floor(Math.random() * TIPS.length)];
+
 export type Screen = 'main' | 'play' | 'career' | 'multiplayer' | 'garage' | 'settings' | 'credits' | 'race' | 'results';
 
 /** Screen router only; all game logic lives in src/engine and src/modes. */
@@ -95,6 +108,9 @@ export default function App() {
             setPaused(next);
             if (!next) setPauseSettings(false);
           }
+          break;
+        case 'notice':
+          setToast({ text: e.text, key: Date.now() });
           break;
         case 'lap': {
           // time trial pays per lap, with a bonus for a personal best
@@ -144,6 +160,11 @@ export default function App() {
       void g.startRace(config);
     };
     if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = g; // test hook (dev builds only)
+    // dev builds only (never in the published game): open with ?testcredits to add 1,000,000 cr for testing
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('testcredits')) {
+      addCredits(1_000_000);
+      history.replaceState(null, '', location.pathname); // so a reload doesn't add them again
+    }
     g.init().catch((err) => {
       console.error(err);
       setError(String(err));
@@ -233,8 +254,9 @@ export default function App() {
     game?.setPaused(false);
   };
 
+  const touch = useTouchEnabled();
   return (
-    <div className="app">
+    <div className={`app ${touch ? 'touch' : ''}`}>
       <div className="canvas-wrap">
         <canvas ref={canvasRef} />
       </div>
@@ -252,6 +274,8 @@ export default function App() {
           {screen === 'race' && (
             <>
               <HUD game={game} toast={toast} />
+              {touch && !paused && <TouchControls game={game} />}
+              {touch && <RotatePrompt />}
               {paused && !pauseSettings && (
                 <PauseMenu
                   onResume={resume}
@@ -295,6 +319,7 @@ export default function App() {
             </div>
             {error ? <p className="error">{error}</p> : <p>{loading}…</p>}
             {!error && <div className="loading-bar"><span /></div>}
+            {!error && <p className="loading-tip">{LOADING_TIP}</p>}
           </div>
         </div>
       )}

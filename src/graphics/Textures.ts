@@ -361,6 +361,96 @@ export class TextureFactory {
     });
   }
 
+  /** Builds a tangent-space normal map from a greyscale height field drawn by `draw`. */
+  private normalMap(key: string, w: number, h: number, strength: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+    const hc = document.createElement('canvas');
+    hc.width = w;
+    hc.height = h;
+    const hctx = hc.getContext('2d', { willReadFrequently: true })!;
+    draw(hctx, w, h);
+    const src = hctx.getImageData(0, 0, w, h).data;
+    const out = hctx.createImageData(w, h);
+    const H = (x: number, y: number) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // Sobel gradient, wrapping so the map tiles seamlessly
+        const dx = H(x + 1, y - 1) + 2 * H(x + 1, y) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x - 1, y) - H(x - 1, y + 1);
+        const dy = H(x - 1, y + 1) + 2 * H(x, y + 1) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x, y - 1) - H(x + 1, y - 1);
+        let nx = -dx * strength;
+        let ny = -dy * strength;
+        let nz = 1;
+        const l = Math.hypot(nx, ny, nz);
+        nx /= l;
+        ny /= l;
+        nz /= l;
+        const i = (y * w + x) * 4;
+        out.data[i] = (nx * 0.5 + 0.5) * 255;
+        out.data[i + 1] = (ny * 0.5 + 0.5) * 255;
+        out.data[i + 2] = (nz * 0.5 + 0.5) * 255;
+        out.data[i + 3] = 255;
+      }
+    }
+    hctx.putImageData(out, 0, 0);
+    const tex = new THREE.CanvasTexture(hc);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = this.anisotropy;
+    tex.colorSpace = THREE.NoColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  /** Asphalt micro-relief: exposed aggregate stones in a fine bitumen matrix. */
+  asphaltNormal() {
+    const s = Math.min(1024, this.size);
+    return this.normalMap('asphalt-n', s, s, 2.2, (ctx, w, h) => {
+      this.noise(ctx, w, h, [128, 128, 128], 40, 31);
+      for (let i = 0; i < w * h * 0.012; i++) {
+        const v = 150 + Math.random() * 105;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.beginPath();
+        ctx.arc(Math.random() * w, Math.random() * h, 0.6 + Math.random() * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  /** Raised ribs across the kerb, matching the painted kerb texture (16 per tile). */
+  kerbNormal() {
+    return this.normalMap('kerb-n', 64, 256, 3, (ctx, w, h) => {
+      for (let y = 0; y < h; y++) {
+        const t = (y % (h / 16)) / (h / 16);
+        const v = 90 + Math.sin(t * Math.PI) * 140;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(0, y, w, 1);
+      }
+    });
+  }
+
+  /** Grass / sand relief: clumpy blades or wind ripples. */
+  groundNormal(sand: boolean) {
+    const s = Math.max(128, Math.min(512, this.size / 2));
+    return this.normalMap(sand ? 'sand-n' : 'grass-n', s, s, sand ? 1.4 : 2.4, (ctx, w, h) => {
+      this.noise(ctx, w, h, [128, 128, 128], 60, sand ? 41 : 43);
+      if (sand) {
+        ctx.strokeStyle = 'rgba(230,230,230,0.35)';
+        ctx.lineWidth = Math.max(2, w / 40);
+        for (let y = 0; y < h; y += h / 10) {
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += w / 32) ctx.lineTo(x, y + Math.sin((x / w) * Math.PI * 4) * h * 0.02);
+          ctx.stroke();
+        }
+      } else {
+        for (let i = 0; i < w * h * 0.05; i++) {
+          const v = Math.random() < 0.5 ? 40 : 220;
+          ctx.fillStyle = `rgba(${v},${v},${v},0.5)`;
+          ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2 + Math.random() * 3);
+        }
+      }
+    });
+  }
+
   /** Soft radial blob for cheap contact shadows (LOW preset). */
   blob() {
     return this.make('blob', 64, 64, (ctx, w, h) => {

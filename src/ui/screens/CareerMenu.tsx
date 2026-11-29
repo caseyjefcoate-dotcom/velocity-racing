@@ -5,7 +5,7 @@ import { CALENDAR, careerStore, resetCareer, standings, startCareer } from '../.
 import { useStore } from '../../state/store';
 import { TEAM_LIVERIES, getLivery } from '../../models/Liveries';
 import { profileStore, carUpgrades } from '../../state/profile';
-import { getLayout } from '../../track/TrackDefinition';
+import { getLayout, timeLabel } from '../../track/TrackDefinition';
 import type { RaceConfig } from '../../modes/RaceTypes';
 import { settingsStore } from '../../state/settings';
 
@@ -79,7 +79,7 @@ export function CareerMenu({ onBack, onStart, onGarage }: { onBack: () => void; 
           <h2 className="event-title">{round.name}</h2>
           <div className="event-meta">
             <span>{getLayout(round.layoutId).short}</span>
-            <span>{round.timeOfDay === 'day' ? 'Day' : 'Sunset'}</span>
+            <span>{timeLabel(round.timeOfDay)}</span>
             <span>{WEATHER_OPTIONS.find((w) => w.value === (round.weather ?? 'clear'))?.label}</span>
             <span>{round.laps} laps</span>
           </div>

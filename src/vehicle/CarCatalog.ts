@@ -81,7 +81,7 @@ export const CARS: CarDef[] = [
     make: 'Aurion',
     era: '2022',
     blurb: 'Ground-effect era challenger. More downforce, sharper turn-in, the fastest car in the paddock.',
-    price: 75_000,
+    price: 375_000,
     stats: { power: 1.04, grip: 1.03, downforce: 1.06, drag: 1.0, brakes: 1.04 },
     model: { kind: 'rigged', url: 'models/cars/f22.glb', lods: ['F22_LOD0', 'F22_LOD1', 'F22_LOD2'] },
     decals: [
@@ -91,6 +91,49 @@ export const CARS: CarDef[] = [
       { kind: 'sponsor2', pos: [1.0, 0.33, 2.18], width: 0.34, panel: 'secondary' },
     ],
     credit: '"F1 2022 (free)" by 3dblenderlol, licensed CC-BY-4.0 — sketchfab.com/3dblenderlol',
+  },
+  {
+    id: 'vireo',
+    name: 'FR-7',
+    make: 'Vireo',
+    era: '2024',
+    blurb: 'Sharp, light and eager. Strong traction out of slow corners, a little less top speed.',
+    price: 250_000,
+    stats: { power: 1.02, grip: 1.04, downforce: 1.03, drag: 1.02, brakes: 1.03 },
+    model: {
+      kind: 'glb',
+      url: 'models/cars/formula-racer.glb',
+      length: 5.6,
+      paint: [
+        { match: '^Paint_Red$', slot: 'primary' },
+        { match: '^Paint_White$', slot: 'secondary' },
+        { match: '^Paint_Black$', slot: 'accent' },
+      ],
+    },
+    decals: [],
+    credit: '"Formula Racer" by vinish.dev (vinish.dev/free-3d-models), licensed CC BY 4.0',
+  },
+  {
+    id: 'orrin',
+    name: 'OR-1',
+    make: 'Orrin',
+    era: '2026',
+    blurb: 'The new benchmark: big downforce, mighty brakes and the highest top speed in the paddock.',
+    price: 500_000,
+    stats: { power: 1.06, grip: 1.04, downforce: 1.07, drag: 0.98, brakes: 1.06 },
+    model: {
+      kind: 'glb',
+      url: 'models/cars/formula-v1.glb',
+      length: 5.5,
+      paint: [
+        { match: '^paint_primary', slot: 'primary' },
+        { match: '^paint_secondary', slot: 'secondary' },
+        { match: '^paint_accent', slot: 'accent' },
+        { match: '^helmet', slot: 'helmet' },
+      ],
+    },
+    decals: [],
+    credit: '"Formula Car V1" by tevy.dev, released CC0 (public domain)',
   },
 ];
 

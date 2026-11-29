@@ -16,9 +16,14 @@ export class Environment {
   readonly sunDir = new THREE.Vector3();
   readonly profile: LightingProfile;
   private sky: SkyDome;
+  /** The sky mesh (added to the reflection layer by the game). */
+  get skyMesh() {
+    return this.sky.mesh;
+  }
   private rain: Rain | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private tmp = new THREE.Vector3();
+  private flood: THREE.DirectionalLight | null = null;
 
   constructor(
     private scene: THREE.Scene,
@@ -31,7 +36,7 @@ export class Environment {
     const th = THEMES[theme];
     const base = lightingProfile(tod, weather);
     // each landscape tints its haze (dusty desert, crisp alpine air ...); less so in bad weather
-    const themeFog = new THREE.Color(tod === 'sunset' ? th.fogSunset : th.fogDay);
+    const themeFog = new THREE.Color(tod === 'day' ? th.fogDay : th.fogSunset);
     const tint = weather === 'clear' ? 0.45 : weather === 'cloudy' ? 0.3 : 0.1;
     const fog = new THREE.Color(base.fog).lerp(themeFog, tint);
     const horizon = new THREE.Color(base.horizon).lerp(themeFog, tint * 0.8);
@@ -47,6 +52,12 @@ export class Environment {
     const hemiScale = cfg.envReflections ? 1 : 1.6;
     this.hemi = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity * hemiScale);
     scene.add(this.hemi, this.sun, this.sun.target);
+    if (p.floodlights) {
+      // circuit floodlights: soft, cool overhead fill (no shadows) so the track reads at dusk
+      this.flood = new THREE.DirectionalLight('#e6edff', 0.85 * p.floodlights);
+      this.flood.position.set(0.15, 1, 0.1);
+      scene.add(this.flood);
+    }
 
     // exponential-squared haze: reaches ~75% at the draw distance on a clear day
     scene.fog = new THREE.FogExp2(fog, (1.2 / cfg.drawDistance) * p.fogDensity);
@@ -67,7 +78,8 @@ export class Environment {
     const octaves = cfg.sky === 'atmospheric' ? (cfg.name === 'ULTRA' ? 6 : cfg.name === 'HIGH' ? 5 : 4) : 2;
     this.sky = new SkyDome(p, this.sunDir, octaves, Math.min(2000, cfg.drawDistance * 0.9));
     scene.add(this.sky.mesh);
-    renderer.toneMappingExposure = p.exposure;
+    // AgX sits about a third of a stop darker than the old ACES curve
+    renderer.toneMappingExposure = p.exposure * 1.32;
 
     if (cfg.envReflections) {
       // IBL from the same sky (clouds included) over a dark ground in the theme's colours

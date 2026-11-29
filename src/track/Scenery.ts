@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PIT, type Track } from './Track';
 import { BRANDS } from '../models/Brands';
+import { TEAM_LIVERIES } from '../models/Liveries';
 import { THEMES, type FloraKind, type Theme } from './Themes';
 import type { TextureFactory } from '../graphics/Textures';
 import type { GraphicsConfig } from '../graphics/GraphicsSettings';
 import { fbm, type Terrain } from './Terrain';
 import { Vegetation } from './Vegetation';
+import type { TrackProps } from '../models/Loaders';
 
 interface Exclusion {
   x: number;
@@ -29,7 +31,7 @@ export class Scenery {
   private rng: () => number;
   private theme: Theme;
 
-  constructor(private track: Track, private tex: TextureFactory, private cfg: GraphicsConfig, private terrain: Terrain | null = null) {
+  constructor(private track: Track, private tex: TextureFactory, private cfg: GraphicsConfig, private terrain: Terrain | null = null, private floodlights = 0, private props: TrackProps | null = null) {
     this.group.name = 'scenery';
     this.theme = THEMES[track.layout.theme];
     let seed = 1337;
@@ -38,7 +40,9 @@ export class Scenery {
     this.buildGrandstands();
     this.buildBridge();
     this.buildAdverts();
-    if (cfg.sceneryDensity >= 0.5) this.buildTyreWalls();
+    if (cfg.sceneryDensity >= 0.5 && !this.buildTyreBlocks()) this.buildTyreWalls();
+    this.buildPaddock();
+    this.buildFloodlights();
     this.buildTrackside();
     this.buildLandmarks();
     this.buildTrees();
@@ -82,7 +86,7 @@ export class Scenery {
   private shadow(o: THREE.Object3D, cast = true) {
     o.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) {
-        c.castShadow = cast && this.cfg.shadows;
+        c.castShadow = cast && this.cfg.shadows && this.cfg.sceneryShadows;
         c.receiveShadow = this.cfg.shadows;
       }
     });
@@ -471,7 +475,7 @@ export class Scenery {
       const mesh = new THREE.InstancedMesh(boardGeo, this.std({ map: this.tex.advert(ADS[b]), roughness: 0.55, side: THREE.DoubleSide }), mats.length);
       mats.forEach((m, n) => mesh.setMatrixAt(n, m));
       mesh.computeBoundingSphere();
-      mesh.castShadow = this.cfg.shadows;
+      mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows;
       this.group.add(mesh);
     });
     if (postMats.length) {
@@ -480,6 +484,84 @@ export class Scenery {
       posts.computeBoundingSphere();
       this.group.add(posts);
     }
+  }
+
+  /**
+   * Ultra: detailed tyre-barrier blocks (props pack, ~9.5k triangles each)
+   * along the gravel traps, chunked every 200 m with LOD: the detailed blocks
+   * within ~110 m, the cheap instanced cylinders beyond. Returns false when the
+   * prop is unavailable so the standard tyre walls are built instead.
+   */
+  private buildTyreBlocks(): boolean {
+    const prop = this.props?.tyreBarrier;
+    if (!prop || this.cfg.name !== 'ULTRA') return false;
+    const t = this.track;
+    const len = Math.max(0.6, prop.size.x);
+    const every = Math.max(1, Math.round(len / t.step));
+    const up = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Quaternion();
+    type Chunk = { blocks: THREE.Matrix4[]; centre: THREE.Vector3; count: number };
+    const chunks = new Map<number, Chunk>();
+    for (let i = 0; i < t.n; i += every) {
+      for (const side of [1, -1] as const) {
+        const zone = side === 1 ? t.zoneL[i] : t.zoneR[i];
+        if (zone !== 'gravel') continue;
+        const wall = side === 1 ? t.wallL[i] : t.wallR[i];
+        const lat = (wall - prop.size.z / 2 - 0.1) * side;
+        const x = t.x[i] + t.nx[i] * lat;
+        const z = t.z[i] + t.nz[i] * lat;
+        // local +x along the track; flip so the belted face (+z) looks at the track
+        let yaw = Math.atan2(-t.tz[i], t.tx[i]);
+        const faceX = Math.sin(yaw);
+        const faceZ = Math.cos(yaw);
+        if (faceX * t.nx[i] * side + faceZ * t.nz[i] * side > 0) yaw += Math.PI;
+        q.setFromAxisAngle(up, yaw);
+        const c = Math.floor(i / 100);
+        let ch = chunks.get(c);
+        if (!ch) chunks.set(c, (ch = { blocks: [], centre: new THREE.Vector3(), count: 0 }));
+        ch.blocks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(1, 1, 1)));
+        ch.centre.add(new THREE.Vector3(x, 0, z));
+        ch.count++;
+      }
+    }
+    const cylGeo = this.own(new THREE.CylinderGeometry(0.33, 0.33, 0.8, 8).translate(0, 0.4, 0));
+    const cylMat = this.std({ color: '#1c1c1e', roughness: 0.9 });
+    for (const ch of chunks.values()) {
+      ch.centre.divideScalar(ch.count);
+      const near = new THREE.Group();
+      for (const p of prop.parts) {
+        const mesh = new THREE.InstancedMesh(p.geometry, p.material, ch.blocks.length);
+        ch.blocks.forEach((m, n) => {
+          const mm = m.clone();
+          mm.elements[12] -= ch.centre.x;
+          mm.elements[14] -= ch.centre.z;
+          mesh.setMatrixAt(n, mm);
+        });
+        mesh.computeBoundingSphere();
+        mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows;
+        mesh.receiveShadow = this.cfg.shadows;
+        near.add(mesh);
+      }
+      // far: two rows of plain cylinders per block
+      const far = new THREE.InstancedMesh(cylGeo, cylMat, ch.blocks.length * 2);
+      const off = new THREE.Matrix4();
+      ch.blocks.forEach((m, n) => {
+        for (const d of [-0.45, 0.45]) {
+          off.makeTranslation(d, 0, 0).premultiply(m);
+          off.elements[12] -= ch.centre.x;
+          off.elements[14] -= ch.centre.z;
+          far.setMatrixAt(n * 2 + (d < 0 ? 0 : 1), off);
+        }
+      });
+      far.computeBoundingSphere();
+      const lod = new THREE.LOD();
+      lod.name = 'tyre-blocks';
+      lod.addLevel(near, 0);
+      lod.addLevel(far, 110);
+      lod.position.copy(ch.centre);
+      this.group.add(lod);
+    }
+    return true;
   }
 
   private buildTyreWalls() {
@@ -514,7 +596,7 @@ export class Scenery {
       mesh.setColorAt(n, colors[n]);
     });
     mesh.computeBoundingSphere();
-    mesh.castShadow = this.cfg.shadows && this.cfg.shadowMapSize >= 2048;
+    mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows && this.cfg.shadowMapSize >= 2048;
     mesh.receiveShadow = this.cfg.shadows;
     this.group.add(mesh);
   }
@@ -609,7 +691,127 @@ export class Scenery {
     }
     const group = veg.build();
     this.own(veg);
+    this.windTime = veg.windTime;
     this.group.add(group);
+  }
+
+  /** Instanced mesh from a list of matrices (optionally per-instance colours). */
+  private instances(g: THREE.BufferGeometry, m: THREE.Material, mats: THREE.Matrix4[], cols?: THREE.Color[], cast = true) {
+    const mesh = new THREE.InstancedMesh(g, m, mats.length);
+    mats.forEach((mm, n) => {
+      mesh.setMatrixAt(n, mm);
+      if (cols) mesh.setColorAt(n, cols[n]);
+    });
+    mesh.computeBoundingSphere();
+    mesh.castShadow = cast && this.cfg.shadows && this.cfg.sceneryShadows;
+    mesh.receiveShadow = this.cfg.shadows;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /**
+   * Floodlight towers around the lap: lattice-look poles with lamp banks that
+   * face the track. The lamps are dim panels by day and glow at evening (the
+   * matching overhead fill light lives in Environment).
+   */
+  private buildFloodlights() {
+    const t = this.track;
+    const spacing = Math.round((this.cfg.sceneryDensity >= 0.5 ? 260 : 520) / t.step);
+    const poles: THREE.Matrix4[] = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Quaternion();
+    let k = 0;
+    for (let i = Math.round(60 / t.step); i < t.n; i += spacing) {
+      const side: 1 | -1 = k++ % 2 === 0 ? 1 : -1;
+      const wall = side > 0 ? t.wallL[i] : t.wallR[i];
+      const lat = (wall + 7) * side;
+      const x = t.x[i] + t.nx[i] * lat;
+      const z = t.z[i] + t.nz[i] * lat;
+      if (!this.clear(x, z, 2)) continue;
+      // lamp head faces the centre of the track
+      q.setFromAxisAngle(up, Math.atan2(t.x[i] - x, t.z[i] - z));
+      poles.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.groundY(x, z), z), q, new THREE.Vector3(1, 1, 1)));
+      this.exclusions.push({ x, z, r: 3 });
+    }
+    if (!poles.length) return;
+    const H = 20;
+    const pole = this.own(new THREE.CylinderGeometry(0.22, 0.38, H, 8).translate(0, H / 2, 0));
+    const frameParts = [
+      new THREE.BoxGeometry(4.2, 2.2, 0.35).translate(0, H + 0.6, 0.3),
+      new THREE.BoxGeometry(0.15, 1.2, 0.15).translate(0, H - 0.2, 0.1),
+    ];
+    const frame = this.own(mergeGeometries(frameParts)!);
+    frameParts.forEach((g) => g.dispose());
+    // 3 x 2 lamp faces on the front of the frame
+    const lampParts: THREE.BufferGeometry[] = [];
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) lampParts.push(new THREE.CircleGeometry(0.48, 14).translate(-1.35 + c * 1.35, H + 0.05 + r * 1.1, 0.49));
+    const lamps = this.own(mergeGeometries(lampParts)!);
+    lampParts.forEach((g) => g.dispose());
+    const steel = this.std({ color: '#8c929b', metalness: 0.8, roughness: 0.38 });
+    const lampMat = this.std({ color: '#e9eef6', emissive: '#fff4e0', emissiveIntensity: this.floodlights > 0 ? 3.2 * this.floodlights : 0.08, roughness: 0.2 });
+    this.instances(pole, steel, poles);
+    this.instances(frame, steel, poles);
+    this.instances(lamps, lampMat, poles, undefined, false);
+  }
+
+  /**
+   * Paddock behind the pit building: team transporters and motorhomes in each
+   * team's colours, hospitality units and a staff car park. All instanced.
+   */
+  private buildPaddock() {
+    if (this.cfg.sceneryDensity < 0.5) return;
+    const t = this.track;
+    const side = t.layout.pitSide;
+    const sStart = -400;
+    const sEnd = 100;
+    const teams = TEAM_LIVERIES;
+    const trucks: THREE.Matrix4[] = [];
+    const cabs: THREE.Matrix4[] = [];
+    const homes: THREE.Matrix4[] = [];
+    const truckCols: THREE.Color[] = [];
+    const homeCols: THREE.Color[] = [];
+    const tents: THREE.Matrix4[] = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Quaternion();
+    const place = (rel: number, lateral: number, sx: number, sy: number, sz: number, list: THREE.Matrix4[], yawOff = 0) => {
+      const i = t.wrap(Math.round(rel / t.step));
+      const lat = lateral * side;
+      const x = t.x[i] + t.nx[i] * lat;
+      const z = t.z[i] + t.nz[i] * lat;
+      q.setFromAxisAngle(up, t.heading(i) + yawOff);
+      list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(sx, sy, sz)));
+      return { x, z };
+    };
+    const hw = t.halfWidth;
+    const rowA = hw + 22 + 18 + 14; // just behind the garages
+    const rowB = rowA + 16;
+    const n = Math.min(teams.length, 10);
+    for (let k = 0; k < n; k++) {
+      const rel = sStart + 30 + k * ((sEnd - sStart - 60) / n);
+      const col = new THREE.Color(teams[k % teams.length].primary);
+      // transporter (trailer + cab) parked parallel to the garages
+      place(rel, rowA, 2.6, 4.1, 13.6, trucks);
+      truckCols.push(col);
+      place(rel + 8.4, rowA, 2.5, 3.2, 2.4, cabs);
+      // motorhome / hospitality unit behind it
+      place(rel, rowB, 6, 6.5, 14, homes);
+      homeCols.push(col.clone().lerp(new THREE.Color('#e9e9ea'), 0.55));
+    }
+    // hospitality tents along the back
+    for (let rel = sStart + 20; rel < sEnd - 20; rel += 34) place(rel, rowB + 16, 9, 4, 9, tents);
+    if (!trucks.length) return;
+    const box = this.own(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
+    const tentGeo = this.own(new THREE.ConeGeometry(0.72, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0));
+    const paint = this.std({ roughness: 0.35, metalness: 0.3 });
+    this.instances(box, paint, trucks, truckCols);
+    this.instances(box, this.std({ color: '#d7d9dd', roughness: 0.4, metalness: 0.4 }), cabs);
+    const homeMat = this.std({ roughness: 0.25, metalness: 0.5, envMapIntensity: 1.2 });
+    this.instances(box, homeMat, homes, homeCols);
+    if (tents.length) this.instances(tentGeo, this.std({ color: '#f4f4f2', roughness: 0.8, side: THREE.DoubleSide }), tents);
+    // the paddock is busy ground: keep trees and houses away from it
+    const mid = t.wrap(Math.round((sStart + sEnd) / 2 / t.step));
+    const lat = (rowB + 8) * side;
+    this.exclusions.push({ x: t.x[mid] + t.nx[mid] * lat, z: t.z[mid] + t.nz[mid] * lat, r: (sEnd - sStart) / 2 + 40 });
   }
 
   private crowdGeo: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null;
@@ -675,6 +877,7 @@ export class Scenery {
     const near = new THREE.Group();
     near.add(bodies, heads);
     const lod = new THREE.LOD();
+    lod.name = 'crowd';
     lod.addLevel(near, 0);
     lod.addLevel(new THREE.Object3D(), 200);
     return lod;
@@ -718,7 +921,7 @@ export class Scenery {
       const mesh = new THREE.InstancedMesh(boardGeo, mat, list.length);
       list.forEach((m, n) => mesh.setMatrixAt(n, m));
       mesh.computeBoundingSphere();
-      mesh.castShadow = this.cfg.shadows;
+      mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows;
       this.group.add(mesh);
     });
     // ---- marshal posts every ~350 m, alternating sides ----
@@ -752,7 +955,7 @@ export class Scenery {
         const mesh = new THREE.InstancedMesh(g, m, postMats.length);
         postMats.forEach((pm, n) => mesh.setMatrixAt(n, pm));
         mesh.computeBoundingSphere();
-        mesh.castShadow = this.cfg.shadows;
+        mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows;
         this.group.add(mesh);
       }
     }
@@ -795,7 +998,7 @@ export class Scenery {
           const mesh = new THREE.InstancedMesh(g, m, towerMats.length);
           towerMats.forEach((tm, n) => mesh.setMatrixAt(n, tm));
           mesh.computeBoundingSphere();
-          mesh.castShadow = this.cfg.shadows;
+          mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows;
           this.group.add(mesh);
         }
       }
@@ -872,7 +1075,7 @@ export class Scenery {
         mesh.setColorAt(n, cols[n]);
       });
       mesh.computeBoundingSphere();
-      mesh.castShadow = this.cfg.shadows && this.cfg.shadowMapSize >= 2048;
+      mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows && this.cfg.shadowMapSize >= 2048;
       mesh.receiveShadow = this.cfg.shadows;
       this.group.add(mesh);
     };
@@ -983,7 +1186,7 @@ export class Scenery {
     }
     for (const im of [hullM, cabinM, mastM]) {
       im.computeBoundingSphere();
-      im.castShadow = this.cfg.shadows && this.cfg.shadowMapSize >= 2048;
+      im.castShadow = this.cfg.shadows && this.cfg.sceneryShadows && this.cfg.shadowMapSize >= 2048;
       this.group.add(im);
     }
   }
@@ -1027,13 +1230,16 @@ export class Scenery {
   }
 
   /** Per-frame animation (sea waves). */
+  private windTime: { value: number } | null = null;
+
   update(time: number) {
     if (this.waterTime) this.waterTime.value = time;
+    if (this.windTime) this.windTime.value = time;
   }
 
   dispose() {
     this.group.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+      if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh).geometry.userData.shared) (o as THREE.Mesh).geometry.dispose();
     });
     for (const d of this.disposables) d.dispose();
   }

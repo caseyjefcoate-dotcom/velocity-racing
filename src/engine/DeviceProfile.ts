@@ -33,7 +33,8 @@ export function detectDevice(): DeviceInfo {
   const cores = navigator.hardwareConcurrency || 4;
   const memoryGB = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null;
   const isChromeOS = /CrOS/.test(ua);
-  const isMobile = /Android|iPhone|iPad|Mobile/.test(ua);
+  // iPadOS reports a Mac user agent; a Mac with a multi-touch screen is an iPad
+  const isMobile = /Android|iPhone|iPad|Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const g = gpu.toLowerCase();
   const softwareRenderer = /swiftshader|llvmpipe|software|basic render/.test(g);
   const integratedGPU =

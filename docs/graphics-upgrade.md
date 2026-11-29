@@ -39,3 +39,85 @@ Benchmarked with `__game.benchmark(layout)` in a dev build (Radeon RX 9070 XT, 1
 | Ultra | 0.82 → 1.68 | 376 → 937 | 468k → 1.76M | 345 → 621 ms |
 
 Most of Ultra's extra draw calls come from GTAO, which renders the scene again for normals. Low and Medium stay close to the old cost. All existing presets remain (Auto, Low, Medium, High, Ultra), and dynamic resolution is unchanged. Choosing a preset above the device recommendation shows an advisory warning only; the choice is always applied.
+
+## Round 2 (Nov 28) — not yet deployed
+
+- **Cinematic pass (High/Ultra):**
+  - Speed blur and lens fringing toward the screen edges.
+  - Lens-flare ghosts when the sun is visible and unobstructed.
+  - Sun shafts (Ultra only).
+  - Film grain and the colour grade.
+- **Surface detail (High/Ultra):** procedural normal maps on asphalt, kerbs and grass/sand.
+- **Wind (Medium+):** trees and grass tufts sway in the wind.
+- **Skid marks (Medium+):** laid when a car slides or locks up.
+- **Rain lights:** rear rain lights flash in the rain.
+- **Chromebook-only re-tune (Low/Medium), applied only on ChromeOS:**
+  - Hardware MSAA is off; the freed budget pays for higher resolution (Low 0.6 → 0.7, Medium 0.8 → 0.85).
+  - Low gets 512 px textures with 4x anisotropy.
+  - Your car casts a real shadow through a one-draw proxy; scenery casts none.
+  - Measured with `benchmark(layout, presets, views, true)` (MSAA cannot be emulated). Low stays at 238 draw calls (was 236) and gains a car shadow. Medium drops 380 → 295 draw calls and 324k → 163k triangles at a higher resolution.
+- **Economy:** the Aurion AR-22 now costs 375,000 cr (was 75,000). Race pay is unchanged.
+
+## Mobile version (Nov 28) — not yet deployed
+
+- Touch controls appear automatically on phones and tablets; Settings → Camera & Controls lets you set them Auto, On or Off.
+  - Controls: steering arrows, BRAKE and GAS pedals, and mini buttons for pause, camera, pit, reset and full screen.
+  - Multi-touch, with pointer capture and haptic ticks.
+- Tilt steering (optional): ±28° of roll is full lock, with a dead zone; tap the bar to re-centre. On iPhone/iPad it asks for motion permission from a tap, and the arrow buttons work until it is allowed.
+- Auto accelerate (optional): the car drives itself forward; you only steer and brake.
+- Landscape: a rotate prompt appears in portrait; full screen and a landscape lock where the browser allows it; the HUD is rearranged to keep thumbs clear; menus are phone-sized.
+- Graphics: phones and tablets get their own re-tune — no MSAA, pixel ratio capped, car-only shadow proxy, lighter scenery on Medium; High and Ultra are capped at 1.5x pixel ratio.
+
+## Round 3: "DV LIBRA" look (Nov 29), not yet deployed
+
+- **Tone mapping:** AgX filmic curve (replaces ACES). Highlights roll off naturally, colour stays natural and grass doesn't go neon. Exposure is re-balanced per lighting profile.
+- **Times of day:** Day, Golden hour (new), Sunset, Evening (new: deep-blue dusk, afterglow, circuit floodlights on plus an overhead fill light).
+  - The online lobby protocol accepts the new values. The live server must be redeployed before it stops clamping them to Day.
+- **Clouds:**
+  - Cumulus are domain-warped and self-shadowed: a light march toward the sun gives dark bases, lit tops and silver edges.
+  - Thin cirrus streaks on clear and cloudy days.
+  - Overcast is a textured, billowing deck instead of a flat grey sheet.
+  - Low uses a cheap one-pass version.
+- **Live car reflections (High/Ultra):** a reflection probe follows your car and re-renders the track, stands, pit building, terrain and sky one cube face at a time (High: 128 px, one face every other frame; Ultra: 192 px, one face per frame). It is pre-filtered (PMREM) so glossy and rough parts both blur correctly. Trees, crowds, cars and other instanced detail are skipped. Shaders are pre-compiled while loading.
+  - Measured on Kestrel: probe faces draw 115 objects. It adds about 0.5 ms CPU on High and about 1 ms on Ultra, with no hitches (worst GPU frame on Ultra 2.9 ms).
+- **Venue:** floodlight towers around the lap (lamps glow at Evening); a paddock behind the pits with team transporters and motorhomes in team colours, plus hospitality units.
+- **Post:** optional depth of field (menus/garage only) and optional motion blur (speed blur), each with a Settings toggle. The colour grade gets slightly more contrast to suit AgX.
+- **Auto quality:** on AUTO, if the 90th-percentile frame time stays above 25 ms (under 40 fps) with dynamic resolution already at its floor, the game drops one preset, saves it for next time and shows a notice. Manual presets are never changed.
+- **UI:** broadcast design pass:
+  - frosted-glass menu panels with fine edge highlights
+  - accent-bar menu buttons
+  - glass HUD panels (no blur, to keep it cheap on Chromebooks)
+  - a "LAP ORDER" timing tower
+  - animated toasts
+  - a richer loading screen with tips
+
+| Kestrel GP (1024x768 test canvas) | GPU ms avg / worst | CPU ms | Draw calls | Triangles |
+|---|---|---|---|---|
+| Low | 0.06 / 0.36 | 0.58 | 262 | 62k |
+| Medium | 0.12 / 0.25 | 0.85 | 413 | 329k |
+| High | 0.41 / 0.98 | 1.66 | 480 | 716k |
+| Ultra | 1.11 / 2.86 | 3.23 | 972 | 1.75M |
+
+## Your model pack (Nov 29) — not yet deployed
+
+- **Two new cars** (Garage):
+  - **Vireo FR-7**, 250,000 cr, from "Formula Racer" by vinish.dev (CC BY 4.0).
+  - **Orrin OR-1**, 500,000 cr, from "Formula Car V1" by tevy.dev (CC0).
+  - Paint takes your livery colours; wheels spin and steer.
+  - Distant cars use a one-draw merged version with simple wheels.
+  - The OR-1 file is meshopt-compressed with KTX2 textures: the game now ships a meshopt decoder and the Basis transcoder (`public/libs/basis`).
+- **Circuit props** (vinish.dev, CC BY 4.0, credited on the Credits screen):
+  - **Start Light Gantry:** replaces the built-in gantry, scaled to the track width; its 5 lamps run the start sequence.
+  - **Chequered Flag:** on the gantry posts and on the barriers at the finish line.
+  - **Race Track Kerb:** outer flat kerbs on tight corners (High/Ultra), instanced per 200 m.
+  - **Tyre Barrier:** belted tyre blocks along the gravel traps on Ultra, instanced per 200 m chunk; cheap cylinders beyond 110 m and on other presets (each block is ~9.5k triangles).
+  - If any prop fails to load, the built-in version is used.
+- **Full 8-car grid on Chromebook Low (desktop GPU timing):**
+
+| Car | GPU time | Draw calls | Triangles |
+|---|---|---|---|
+| VF-26 | 0.11 ms | 604 | 147k |
+| Vireo | 0.17 ms | 340 | 292k |
+| Orrin | 0.22 ms | 385 | 386k |
+
+  The VF-26 remains the lightest car for weak devices.

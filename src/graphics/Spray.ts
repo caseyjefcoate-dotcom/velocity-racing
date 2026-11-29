@@ -36,7 +36,7 @@ export class Spray {
       name: 'Spray',
       transparent: true,
       depthWrite: false,
-      uniforms: { uOpacity: { value: 0.16 * intensity }, uColor: { value: new THREE.Color('#d5dde6') }, uScale: { value: 380 } },
+      uniforms: { uOpacity: { value: 0.12 * intensity }, uColor: { value: new THREE.Color('#d5dde6') }, uScale: { value: 380 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
         uniform float uScale;

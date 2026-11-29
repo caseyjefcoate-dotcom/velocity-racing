@@ -4,6 +4,7 @@
   "description": "Formula racing in your browser, by DriveAxis Studio.",
   "start_url": "./",
   "display": "fullscreen",
+  "orientation": "landscape",
   "background_color": "#09090D",
   "theme_color": "#09090D",
   "icons": [

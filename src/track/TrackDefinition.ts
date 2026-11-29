@@ -166,7 +166,18 @@ export const LAYOUTS: TrackLayout[] = [
   },
 ];
 
-export type TimeOfDay = 'day' | 'sunset';
+export type TimeOfDay = 'day' | 'golden' | 'sunset' | 'evening';
+
+export const TIME_OPTIONS: { value: TimeOfDay; label: string }[] = [
+  { value: 'day', label: 'Day' },
+  { value: 'golden', label: 'Golden hour' },
+  { value: 'sunset', label: 'Sunset' },
+  { value: 'evening', label: 'Evening' },
+];
+
+export function timeLabel(t: TimeOfDay) {
+  return TIME_OPTIONS.find((o) => o.value === t)?.label ?? 'Day';
+}
 
 export function getLayout(id: string): TrackLayout {
   return LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];

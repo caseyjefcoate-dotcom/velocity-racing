@@ -6,7 +6,10 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import type { GraphicsConfig } from '../graphics/GraphicsSettings';
+import { detectDevice } from './DeviceProfile';
+import { CinematicShader } from '../graphics/CinematicShader';
 
 /**
  * Owns the WebGLRenderer and optional post-processing chain, and runs
@@ -17,6 +20,8 @@ export class RenderPipeline {
   private composer: EffectComposer | null = null;
   private renderPass: RenderPass | null = null;
   private aoPass: GTAOPass | null = null;
+  private cinePass: ShaderPass | null = null;
+  private dofPass: BokehPass | null = null;
   private config!: GraphicsConfig;
   private width = 1;
   private height = 1;
@@ -30,12 +35,14 @@ export class RenderPipeline {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      // Chromebook iGPUs are fill-rate bound: skip MSAA and spend it on resolution instead
+      antialias: !detectDevice().isChromeOS && !detectDevice().isMobile,
       powerPreference: 'high-performance',
       stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // AgX: filmic highlight roll-off and natural saturation (no neon greens, no crushed blacks)
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 0.85;
     this.renderer.shadowMap.autoUpdate = true;
     this.renderer.info.autoReset = false;
@@ -67,16 +74,49 @@ export class RenderPipeline {
         composer.addPass(ao);
         this.aoPass = ao;
       }
+      if (config.depthOfField) {
+        // menus / garage only: enabled per frame by setDepthOfField
+        const dof = new BokehPass(scene, camera, { focus: 9, aperture: 0.0016, maxblur: 0.006 });
+        dof.enabled = false;
+        composer.addPass(dof);
+        this.dofPass = dof;
+      }
       if (config.bloom) {
         // subtle: only highlights (sun glints, emissive lights, brake glow) bloom
         composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.width, this.height), config.name === 'ULTRA' ? 0.2 : 0.15, 0.45, 0.92));
       }
       composer.addPass(new OutputPass());
-      if (config.grade) composer.addPass(new ShaderPass(GradeShader));
+      if (config.cinematic) {
+        const pass = new ShaderPass(CinematicShader);
+        pass.uniforms.uShafts.value = config.name === 'ULTRA' ? 1 : 0;
+        composer.addPass(pass);
+        this.cinePass = pass;
+      } else if (config.grade) composer.addPass(new ShaderPass(GradeShader));
       if (config.smaa) composer.addPass(new SMAAPass(this.width, this.height));
       this.composer = composer;
     }
     this.applySize();
+  }
+
+  /** Turns the (preset-allowed) depth-of-field pass on with a focus distance in metres. */
+  setDepthOfField(on: boolean, focus: number) {
+    const p = this.dofPass;
+    if (!p) return;
+    p.enabled = on;
+    if (on) (p.uniforms as Record<string, THREE.IUniform>).focus.value = focus;
+  }
+
+  /** Per-frame inputs for the cinematic pass (no-op when the preset has none). */
+  setCinematic(speed01: number, sun: THREE.Vector2, sunVis: number, sunColor: THREE.Color, time: number) {
+    const p = this.cinePass;
+    if (!p) return;
+    const u = p.uniforms;
+    u.uSpeed.value = speed01;
+    (u.uSun.value as THREE.Vector2).copy(sun);
+    u.uSunVis.value = sunVis;
+    (u.uSunColor.value as THREE.Color).copy(sunColor);
+    u.uTime.value = time;
+    u.uAspect.value = this.width / this.height;
   }
 
   setCamera(camera: THREE.Camera) {
@@ -147,6 +187,8 @@ export class RenderPipeline {
     this.composer = null;
     this.renderPass = null;
     this.aoPass = null;
+    this.cinePass = null;
+    this.dofPass = null;
   }
 
   dispose() {

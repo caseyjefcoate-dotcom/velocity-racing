@@ -15,7 +15,11 @@ export function Credits({ onBack }: { onBack: () => void }) {
               <strong>{c.make} {c.name}</strong> — {c.credit}. Converted, optimised and repainted for VELOCITY (detail levels, livery panels).
             </p>
           ))}
-          <p>VELOCITY VF-26, circuit, scenery and buildings — original, built in code for this game.</p>
+          <p>
+            Circuit props: "Start Light Gantry", "Chequered Flag", "Tyre Barrier" and "Race Track Kerb" by vinish.dev
+            (vinish.dev/free-3d-models), licensed CC BY 4.0 (creativecommons.org/licenses/by/4.0).
+          </p>
+          <p>VELOCITY VF-26, circuits, scenery and buildings — original, built in code for this game.</p>
         </section>
         <section>
           <div className="eyebrow">Music &amp; sound</div>

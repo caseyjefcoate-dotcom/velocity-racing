@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScreenHeader, Row, Segmented, MenuButton } from '../components';
 import { TrackPicker } from '../TrackPicker';
-import { LAYOUTS, type TimeOfDay } from '../../track/TrackDefinition';
+import { LAYOUTS, TIME_OPTIONS, type TimeOfDay } from '../../track/TrackDefinition';
 import type { RaceConfig, RaceMode, RivalDef } from '../../modes/RaceTypes';
 import { TEAM_LIVERIES, aiDriverName } from '../../models/Liveries';
 import { profileStore, carUpgrades } from '../../state/profile';
@@ -65,7 +65,7 @@ export function PlayMenu({ onBack, onStart }: { onBack: () => void; onStart: (c:
           <TrackPicker value={layoutId} onChange={setLayout} bestLaps={records.bestLaps} />
         </div>
         <Row label="Time of day">
-          <Segmented value={tod} onChange={setTod} options={[{ value: 'day', label: 'Day' }, { value: 'sunset', label: 'Sunset' }]} />
+          <Segmented value={tod} onChange={setTod} options={TIME_OPTIONS} />
         </Row>
         <Row label="Weather" hint={weather === 'rain' ? 'Wet track look and spray. Grip is unchanged' : undefined}>
           <Segmented value={weather} onChange={setWeather} options={WEATHER_OPTIONS} />

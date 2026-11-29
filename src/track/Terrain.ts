@@ -59,7 +59,7 @@ export class Terrain {
   /** Distance beyond the barriers that stays perfectly flat (paddock, grandstands, run-off). */
   static readonly FLAT = 48;
 
-  constructor(track: Track, theme: Theme, cfg: GraphicsConfig, groundMap: THREE.Texture) {
+  constructor(track: Track, theme: Theme, cfg: GraphicsConfig, groundMap: THREE.Texture, groundNormal: THREE.Texture | null = null) {
     this.group.name = 'terrain';
     const t = track;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -136,7 +136,7 @@ export class Terrain {
     const rock = new THREE.Color(theme.hillHigh);
     const snow = theme.snow ? new THREE.Color(theme.snow) : null;
     const tmp = new THREE.Color();
-    const mat = applyGroundVariation(new THREE.MeshStandardMaterial({ map: groundMap, color: theme.groundColor, vertexColors: true, roughness: 1, metalness: 0 }));
+    const mat = applyGroundVariation(new THREE.MeshStandardMaterial({ map: groundMap, color: theme.groundColor, vertexColors: true, roughness: 1, metalness: 0, normalMap: groundNormal }));
     this.materials.push(mat);
     const TILE = 40;
     for (let tj = 0; tj < rows - 1; tj += TILE) {

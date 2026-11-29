@@ -342,3 +342,125 @@ code { font-family: ui-monospace, monospace; font-size: 13px; background: #1c1c2
 .preset-warning strong {
   color: #ffd27a;
 }
+
+/* ---------- touch / mobile ---------- */
+html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+.app { -webkit-user-select: none; -webkit-touch-callout: none; }
+.app.touch .canvas-wrap { touch-action: none; }
+.touch-controls { position: absolute; inset: 0; pointer-events: none; z-index: 12; font-family: var(--cond); }
+.touch-controls > * { pointer-events: auto; }
+.touch-btn {
+  touch-action: none; display: grid; place-items: center; user-select: none;
+  background: rgba(14, 14, 17, 0.42); border: 2px solid rgba(255, 255, 255, 0.28);
+  color: #fff; font-weight: 800; letter-spacing: 0.08em; backdrop-filter: blur(4px);
+  transition: background 0.06s, transform 0.06s;
+}
+.touch-btn.down { background: rgba(255, 255, 255, 0.28); transform: scale(0.96); }
+.touch-btn svg { width: 44%; height: 44%; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.touch-left {
+  position: absolute; left: calc(14px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; gap: 12px; align-items: flex-end;
+}
+.touch-btn.steer { width: clamp(78px, 13vw, 120px); height: clamp(78px, 13vw, 120px); border-radius: 50%; }
+.touch-right {
+  position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; gap: 12px; align-items: flex-end;
+}
+.touch-btn.pedal { width: clamp(76px, 12vw, 110px); border-radius: 14px; font-size: clamp(15px, 2.2vw, 20px); }
+.touch-btn.brake { height: clamp(90px, 17vh, 130px); border-color: rgba(255, 70, 60, 0.6); }
+.touch-btn.brake.down { background: rgba(225, 6, 0, 0.55); }
+.touch-btn.throttle { height: clamp(130px, 34vh, 220px); border-color: rgba(34, 197, 94, 0.6); }
+.touch-btn.throttle.down { background: rgba(34, 197, 94, 0.5); }
+.touch-top {
+  position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 8px;
+}
+.touch-mini {
+  min-width: 46px; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(14, 14, 17, 0.6); font-family: var(--cond); font-weight: 700; letter-spacing: 0.06em; font-size: 16px; touch-action: manipulation;
+}
+.touch-tilt {
+  padding: 12px 18px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(14, 14, 17, 0.6);
+  font-family: var(--cond); font-weight: 700; letter-spacing: 0.08em; font-size: 15px; touch-action: manipulation; max-width: 46vw;
+}
+/* keep the HUD clear of the thumbs */
+.app.touch .tyre-panel { bottom: auto; top: 120px; left: 18px; transform: scale(0.85); transform-origin: top left; }
+.app.touch .minimap { bottom: auto; top: 132px; right: 14px; width: 150px; height: 110px; }
+.app.touch .dash { bottom: 10px; transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
+@media (max-height: 520px) {
+  .app.touch .tower { display: none; }
+  .app.touch .hud-timing { width: 190px; padding: 6px 10px; transform: scale(0.85); transform-origin: top right; }
+  .app.touch .hud-topleft { transform: scale(0.8); transform-origin: top left; }
+  .app.touch .minimap { display: none; }
+  .app.touch .tyre-panel { top: 70px; }
+  .app.touch .dash { transform: translateX(-50%) scale(0.72); }
+}
+.rotate-prompt {
+  display: none; position: absolute; inset: 0; z-index: 40; background: rgba(8, 8, 10, 0.94);
+  flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; font-family: var(--cond);
+}
+.rotate-prompt svg { width: 84px; height: 84px; fill: none; stroke: #fff; stroke-width: 3; animation: rotate-hint 2.2s ease-in-out infinite; }
+.rotate-prompt strong { font-size: 28px; letter-spacing: 0.06em; text-transform: uppercase; }
+.rotate-prompt span { color: var(--muted); letter-spacing: 0.08em; }
+@keyframes rotate-hint { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (max-width: 900px) { .app.touch .rotate-prompt { display: flex; } }
+
+/* phone-sized menus */
+@media (max-width: 560px), (max-height: 480px) {
+  .screen { padding: 14px calc(14px + env(safe-area-inset-right)) 14px calc(14px + env(safe-area-inset-left)); }
+  .logo-text { font-size: 40px; }
+  .tagline { font-size: 16px; margin: 6px 0 16px; }
+  .menu-btn { padding: 10px 16px; }
+  .menu-btn-label { font-size: 22px; }
+  .main-left { margin-top: 0; }
+  .screen-header { margin-bottom: 12px; gap: 12px; }
+  .screen-header h1 { font-size: 36px; }
+  .main-footer { font-size: 12px; gap: 4px 14px; }
+}
+
+/* ---------- broadcast design pass ---------- */
+:root {
+  --glass: linear-gradient(180deg, rgba(30, 30, 36, 0.78) 0%, rgba(12, 12, 15, 0.84) 100%);
+  --glass-hud: linear-gradient(180deg, rgba(24, 24, 29, 0.86) 0%, rgba(9, 9, 11, 0.9) 100%);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+/* menus: frosted glass (menus only; the race HUD stays blur-free for Chromebooks) */
+.panel { background: var(--glass); box-shadow: var(--edge), 0 18px 40px rgba(0, 0, 0, 0.35); backdrop-filter: blur(16px) saturate(1.15); }
+.screen-header h1 { text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45); }
+.menu-btn { position: relative; background: var(--glass); box-shadow: var(--edge); backdrop-filter: blur(10px); }
+.menu-btn::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--red);
+  transform: scaleY(0); transform-origin: bottom; transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.menu-btn:hover:not(:disabled)::before, .menu-btn:focus-visible::before { transform: scaleY(1); }
+.menu-btn.primary { background: linear-gradient(100deg, var(--red) 0%, #b30500 100%); box-shadow: 0 10px 30px rgba(225, 6, 0, 0.25); }
+.pause-inner { padding: 22px; background: var(--glass); box-shadow: var(--edge); clip-path: var(--cut); }
+.pause { background: radial-gradient(ellipse at center, rgba(6, 6, 8, 0.5), rgba(6, 6, 8, 0.82)); }
+
+/* race HUD: broadcast graphics */
+.hud { font-variant-numeric: tabular-nums; }
+.hud-lap, .hud-timing, .dash-main, .tyre-panel, .tower, .minimap { background: var(--glass-hud); box-shadow: var(--edge); }
+.hud-pos { background: linear-gradient(100deg, var(--red) 0%, #a80400 100%); box-shadow: 0 6px 18px rgba(225, 6, 0, 0.3); }
+.tower { border-top: none; overflow: hidden; }
+.tower::before { content: 'LAP ORDER'; display: block; padding: 5px 10px 4px; font-size: 11px; letter-spacing: 0.24em; color: var(--muted); border-bottom: 2px solid var(--red); }
+.tower-row:nth-child(even) { background: rgba(255, 255, 255, 0.025); }
+.tower-row.me { background: linear-gradient(90deg, #fff 0%, #e8e8ea 100%); }
+.tower-row { transition: background 0.3s; }
+.toast { background: var(--glass-hud); box-shadow: var(--edge), 0 10px 30px rgba(0, 0, 0, 0.4); letter-spacing: 0.06em; animation: toast-in 0.45s cubic-bezier(0.2, 0.9, 0.2, 1); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -12px) scale(0.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+
+/* loading screen */
+.loading-screen { background: radial-gradient(ellipse at 25% 35%, rgba(120, 10, 10, 0.35) 0%, transparent 55%), radial-gradient(ellipse at 80% 80%, rgba(40, 40, 70, 0.35) 0%, transparent 60%), var(--bg); }
+.loading-screen::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.06;
+  background: repeating-linear-gradient(115deg, #fff 0 2px, transparent 2px 26px);
+  animation: load-stripes 6s linear infinite;
+}
+@keyframes load-stripes { from { background-position: 0 0; } to { background-position: 260px 0; } }
+.loading-bar { width: 320px; height: 2px; background: rgba(255, 255, 255, 0.08); }
+.loading-tip { max-width: 440px; text-align: center; color: rgba(255, 255, 255, 0.55); font-size: 14px; letter-spacing: 0.02em; text-transform: none; line-height: 1.5; font-family: var(--body); }
+.loading-tip b { color: #fff; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-screen::after, .menu-btn::before, .toast { animation: none; transition: none; }
+}

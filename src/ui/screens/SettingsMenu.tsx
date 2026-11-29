@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScreenHeader, Row, Segmented, Toggle, Slider } from '../components';
 import { settingsStore, CAMERA_LABELS, CAMERA_MODES } from '../../state/settings';
 import { useStore } from '../../state/store';
-import { PRESETS, describePreset, type PresetName } from '../../graphics/GraphicsSettings';
+import { describePreset, type PresetName } from '../../graphics/GraphicsSettings';
 import { detectDevice } from '../../engine/DeviceProfile';
 import type { Game } from '../../engine/Game';
 
@@ -12,7 +12,7 @@ export function SettingsMenu({ game, onBack, inRace }: { game: Game; onBack: () 
   const s = useStore(settingsStore);
   const [tab, setTab] = useState<Tab>('graphics');
   const device = detectDevice();
-  const active = PRESETS[game.resolvePreset(s.preset)];
+  const active = game.configFor(s.preset);
   const [live, setLive] = useState({ fps: 0, scale: 1, calls: 0, tris: 0 });
   useEffect(() => {
     const id = setInterval(() => {
@@ -68,6 +68,12 @@ export function SettingsMenu({ game, onBack, inRace }: { game: Game; onBack: () 
             <Row label="Dynamic resolution" hint="Lowers render scale when FPS drops below target">
               <Toggle value={s.dynamicResolution} onChange={(dynamicResolution) => settingsStore.set({ dynamicResolution })} />
             </Row>
+            <Row label="Motion blur" hint={active.motionBlur ? 'Speed blur toward the screen edges' : 'Available on High and Ultra'}>
+              <Toggle value={s.motionBlur} onChange={(motionBlur) => settingsStore.set({ motionBlur })} />
+            </Row>
+            <Row label="Depth of field" hint={active.depthOfField ? 'Soft background in the menus and garage' : 'Available on High and Ultra'}>
+              <Toggle value={s.depthOfField} onChange={(depthOfField) => settingsStore.set({ depthOfField })} />
+            </Row>
             <Row label="Show FPS counter">
               <Toggle value={s.showFps} onChange={(showFps) => settingsStore.set({ showFps })} />
             </Row>
@@ -117,6 +123,15 @@ export function SettingsMenu({ game, onBack, inRace }: { game: Game; onBack: () 
         )}
         {tab === 'controls' && (
           <>
+            <Row label="Touch controls" hint="On-screen pedals and steering for phones and tablets">
+              <Segmented value={s.touchControls} onChange={(touchControls) => settingsStore.set({ touchControls })} options={[{ value: 'auto', label: 'Auto' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />
+            </Row>
+            <Row label="Touch steering" hint={s.touchSteering === 'tilt' ? 'Hold the phone like a wheel. Tap the tilt bar to re-centre' : 'Hold the arrow buttons to steer'}>
+              <Segmented value={s.touchSteering} onChange={(touchSteering) => settingsStore.set({ touchSteering })} options={[{ value: 'buttons', label: 'Buttons' }, { value: 'tilt', label: 'Tilt' }]} />
+            </Row>
+            <Row label="Auto accelerate" hint="Touch: the car accelerates by itself; just steer and brake">
+              <Toggle value={s.autoThrottle} onChange={(autoThrottle) => settingsStore.set({ autoThrottle })} />
+            </Row>
             <Row label="Camera">
               <Segmented value={s.cameraMode} onChange={(cameraMode) => settingsStore.set({ cameraMode })} options={CAMERA_MODES.map((m) => ({ value: m, label: CAMERA_LABELS[m] }))} />
             </Row>

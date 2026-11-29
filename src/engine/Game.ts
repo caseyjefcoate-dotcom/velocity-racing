@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { RenderPipeline } from './RenderPipeline';
 import { PerfMonitor } from './PerfMonitor';
-import { Input } from './Input';
+import { Input, type InputAction, type TouchState } from './Input';
 import { detectDevice } from './DeviceProfile';
-import { PRESETS, type ConcretePreset, type GraphicsConfig, type PresetName } from '../graphics/GraphicsSettings';
+import { PRESETS, tuneForDevice, type ConcretePreset, type GraphicsConfig, type PresetName } from '../graphics/GraphicsSettings';
 import { TextureFactory } from '../graphics/Textures';
 import { Environment } from '../graphics/Environment';
 import type { Weather } from '../graphics/Weather';
 import { WetReflection } from '../graphics/WetSurface';
 import { Spray } from '../graphics/Spray';
+import { SkidMarks } from '../graphics/SkidMarks';
+import { ReflectionProbe, markReflective } from '../graphics/ReflectionProbe';
 import { Track } from '../track/Track';
 import { getLayout, type TimeOfDay } from '../track/TrackDefinition';
 import { TrackBuilder } from '../track/TrackBuilder';
@@ -16,6 +18,7 @@ import { Scenery } from '../track/Scenery';
 import { Terrain } from '../track/Terrain';
 import { THEMES } from '../track/Themes';
 import { CarFactory, CarVisual, loadCarAsset, prepareCars } from '../models/CarModel';
+import { configureLoaders, loadTrackProps, type TrackProps } from '../models/Loaders';
 import { profileStore } from '../state/profile';
 import { getLivery } from '../models/Liveries';
 import { ChaseCamera } from '../camera/ChaseCamera';
@@ -85,7 +88,8 @@ export type GameEvent =
   | { type: 'ready' }
   | { type: 'pause' }
   | { type: 'finished'; result: RaceResult }
-  | { type: 'lap'; time: number; personalBest: boolean; mode: RaceConfig['mode'] };
+  | { type: 'lap'; time: number; personalBest: boolean; mode: RaceConfig['mode'] }
+  | { type: 'notice'; text: string };
 
 interface World {
   key: string;
@@ -98,6 +102,8 @@ interface World {
   factory: CarFactory;
   reflection: WetReflection | null;
   spray: Spray | null;
+  skids: SkidMarks | null;
+  probe: ReflectionProbe | null;
 }
 
 export class Game {
@@ -133,14 +139,18 @@ export class Game {
   private currentWeather: Weather = 'clear';
   readonly telemetry: Telemetry;
   private velTmp = new THREE.Vector3();
+  /** Circuit props pack (start lights, flags, tyre barriers, kerbs); null until loaded. */
+  private props: TrackProps | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private emit: (e: GameEvent) => void) {
     this.pipeline = new RenderPipeline(canvas);
+    configureLoaders(this.pipeline.renderer);
     this.settings = settingsStore.get();
-    this.cfg = PRESETS[this.resolvePreset(this.settings.preset)];
+    this.cfg = this.configFor(this.settings.preset);
     this.chase = new ChaseCamera(1, this.cfg.drawDistance);
     this.telemetry = this.emptyTelemetry();
     this.pipeline.dynamicEnabled = this.settings.dynamicResolution;
+    this.input.autoThrottle = this.settings.autoThrottle;
     this.audio.setVolumes(this.settings.masterVolume, this.settings.engineVolume);
     this.audio.setView(this.settings.cameraMode);
     this.chase.distanceScale = this.settings.cameraDistance;
@@ -195,8 +205,79 @@ export class Game {
     };
   }
 
+  /** On-screen touch controls feed the same input as the keyboard. */
+  setTouch(patch: Partial<TouchState>) {
+    this.input.setTouch(patch);
+  }
+
+  touchAction(action: InputAction) {
+    this.input.trigger(action);
+  }
+
+  /** Enables tilt steering (must be called from a tap on iOS). Resolves false if permission is refused. */
+  setTilt(on: boolean) {
+    return this.input.setTilt(on);
+  }
+
+  calibrateTilt() {
+    this.input.calibrateTilt();
+  }
+
+  /** The concrete config for a preset on this device (Chromebooks get a re-tuned Low / Medium). */
+  configFor(p: PresetName): GraphicsConfig {
+    return tuneForDevice(PRESETS[this.resolvePreset(p)], detectDevice());
+  }
+
   resolvePreset(p: PresetName): ConcretePreset {
-    return p === 'AUTO' ? detectDevice().recommended : p;
+    if (p !== 'AUTO') return p;
+    // Auto starts from the device guess, then from what measured frame times taught us
+    return this.autoLearned ?? detectDevice().recommended;
+  }
+
+  /** Auto quality learned from real frame times on this device (saved between visits). */
+  private autoLearned: ConcretePreset | null = (() => {
+    try {
+      const v = localStorage.getItem('velocity.autoPreset');
+      return v === 'LOW' || v === 'MEDIUM' || v === 'HIGH' || v === 'ULTRA' ? v : null;
+    } catch {
+      return null;
+    }
+  })();
+  private autoSamples: number[] = [];
+  private autoClock = 0;
+
+  /**
+   * Auto quality: while racing on AUTO, watch frame times. If the 90th
+   * percentile stays above ~25 ms (under 40 FPS) even with dynamic resolution
+   * at its floor, step down one preset and remember it. Manual presets are never touched.
+   */
+  private autoTune(frameMs: number, dt: number) {
+    if (this.settings.preset !== 'AUTO' || this.mode !== 'race' || this.paused || !this.session || this.session.phase !== 'racing') {
+      this.autoSamples.length = 0;
+      this.autoClock = 0;
+      return;
+    }
+    this.autoClock += dt;
+    if (this.autoClock < 3) return; // let shaders and caches settle
+    this.autoSamples.push(frameMs);
+    if (this.autoSamples.length < 300) return;
+    const sorted = [...this.autoSamples].sort((a, b) => a - b);
+    const p90 = sorted[Math.floor(sorted.length * 0.9)];
+    this.autoSamples.length = 0;
+    const atFloor = this.pipeline.dynScale <= this.cfg.minRenderScale / this.cfg.renderScale + 0.01 || !this.pipeline.dynamicEnabled;
+    const order: ConcretePreset[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
+    const idx = order.indexOf(this.cfg.name);
+    if (p90 > 25 && atFloor && idx > 0) {
+      const next = order[idx - 1];
+      this.autoLearned = next;
+      try {
+        localStorage.setItem('velocity.autoPreset', next);
+      } catch {
+        /* ignore */
+      }
+      this.applyPreset('AUTO');
+      this.emit({ type: 'notice', text: `AUTO GRAPHICS: ${next} FOR SMOOTHER FPS` });
+    }
   }
 
   get isOnlineRace(): boolean {
@@ -209,7 +290,10 @@ export class Game {
 
   async init() {
     this.emit({ type: 'loading', text: 'Loading VF-26 model' });
+    const props = loadTrackProps();
     this.asset = await loadCarAsset();
+    this.emit({ type: 'loading', text: 'Loading circuit props' });
+    this.props = await props;
     this.emit({ type: 'loading', text: 'Building Kestrel Valley' });
     await nextFrame();
     this.ensureWorld(this.currentLayout, this.currentTod);
@@ -236,10 +320,10 @@ export class Game {
     const track = this.getTrack(layoutId);
     const textures = new TextureFactory(cfg.textureSize, Math.min(cfg.anisotropy, this.pipeline.renderer.capabilities.getMaxAnisotropy()));
     const env = new Environment(this.scene, this.pipeline.renderer, cfg, tod, track.layout.theme, weather);
-    const builder = new TrackBuilder(track, textures, cfg, env.wetness);
+    const builder = new TrackBuilder(track, textures, cfg, env.wetness, this.props);
     const theme = THEMES[track.layout.theme];
-    const terrain = cfg.terrainCell > 0 ? new Terrain(track, theme, cfg, theme.ground === 'sand' ? textures.sand() : textures.grass()) : null;
-    const scenery = new Scenery(track, textures, cfg, terrain);
+    const terrain = cfg.terrainCell > 0 ? new Terrain(track, theme, cfg, theme.ground === 'sand' ? textures.sand() : textures.grass(), cfg.surfaceDetail ? textures.groundNormal(theme.ground === 'sand') : null) : null;
+    const scenery = new Scenery(track, textures, cfg, terrain, env.profile.floodlights ?? 0, this.props);
     this.scene.add(builder.group, scenery.group);
     if (terrain) this.scene.add(terrain.group);
     let reflection: WetReflection | null = null;
@@ -257,8 +341,22 @@ export class Game {
       spray = new Spray(cfg.name === 'ULTRA' ? 2400 : 1400, env.profile.rain);
       this.scene.add(spray.points);
     }
-    const factory = new CarFactory(this.asset!, cfg, textures.blob());
-    this.world = { key, track, textures, builder, scenery, terrain, env, factory, reflection, spray };
+    let probe: ReflectionProbe | null = null;
+    if (cfg.reflectionProbe > 0 && cfg.envReflections) {
+      probe = new ReflectionProbe(cfg.reflectionProbe, cfg.probeFacesPerFrame, Math.min(1500, cfg.drawDistance));
+      // only big, static, reflection-worthy things: no trees, crowds or cars
+      markReflective(builder.group, ['fence', 'pit-fence', 'fence-posts']);
+      markReflective(scenery.group, ['vegetation', 'crowd']);
+      if (terrain) markReflective(terrain.group);
+      markReflective(env.skyMesh);
+    }
+    const factory = new CarFactory(this.asset!, cfg, textures.blob(), probe?.texture ?? null);
+    let skids: SkidMarks | null = null;
+    if (cfg.skidMarks) {
+      skids = new SkidMarks(cfg.name === 'ULTRA' ? 6000 : cfg.name === 'HIGH' ? 4000 : 2500);
+      this.scene.add(skids.mesh);
+    }
+    this.world = { key, track, textures, builder, scenery, terrain, env, factory, reflection, spray, skids, probe };
     this.syncSpraySize();
     this.currentLayout = layoutId;
     this.currentTod = tod;
@@ -268,6 +366,8 @@ export class Game {
     this.pipeline.applyConfig(cfg, this.scene, this.chase.camera);
     // warm up shader programs so the first race frame doesn't stutter
     this.pipeline.renderer.compile(this.scene, this.chase.camera);
+    // ...and the reflection probe's variants, filling its cube while we're still loading
+    probe?.warmUp(this.pipeline.renderer, this.scene, new THREE.Vector3(track.x[0], 0.7, track.z[0]));
   }
 
   private disposeWorld() {
@@ -283,6 +383,8 @@ export class Game {
     w.textures.dispose();
     w.reflection?.dispose();
     w.spray?.dispose();
+    w.skids?.dispose();
+    w.probe?.dispose();
     this.scene.clear();
     this.scene.fog = null;
     this.pipeline.renderer.renderLists.dispose();
@@ -426,6 +528,7 @@ export class Game {
     this.settings = s;
     this.pipeline.dynamicEnabled = s.dynamicResolution;
     if (!s.dynamicResolution) this.pipeline.dynScale = 1;
+    this.input.autoThrottle = s.autoThrottle;
     this.audio.setVolumes(s.masterVolume, s.engineVolume);
     this.audio.setView(s.cameraMode);
     this.chase.setMode(s.cameraMode);
@@ -435,7 +538,7 @@ export class Game {
   }
 
   private applyPreset(p: PresetName) {
-    const next = PRESETS[this.resolvePreset(p)];
+    const next = this.configFor(p);
     if (next.name === this.cfg.name) return;
     this.cfg = next;
     const session = this.session;
@@ -458,6 +561,41 @@ export class Game {
   private syncSpraySize() {
     this.world?.spray?.setViewportHeight(this.pipeline.renderer.domElement.height || 720);
   }
+
+  private sunNdc = new THREE.Vector3();
+  private sunUv = new THREE.Vector2();
+  private camFwd = new THREE.Vector3();
+
+  /** Per-frame cosmetic effects: cinematic camera inputs and the cars' rain lights. */
+  private probeAt = new THREE.Vector3();
+
+  private updateFrameEffects(w: World) {
+    const cam = this.chase.camera;
+    if (w.probe) {
+      const p = this.mode === 'race' && this.session ? this.session.player.phys : this.showcase?.phys;
+      if (p) w.probe.update(this.pipeline.renderer, this.scene, this.probeAt.set(p.x, 0.7, p.z));
+    }
+    const env = w.env;
+    // sun position on screen for shafts / flare
+    this.sunNdc.copy(cam.position).addScaledVector(env.sunDir, 1500).project(cam);
+    cam.getWorldDirection(this.camFwd);
+    const facing = this.camFwd.dot(env.sunDir);
+    const onScreen = Math.abs(this.sunNdc.x) < 1.3 && Math.abs(this.sunNdc.y) < 1.3 && facing > 0;
+    const clear = THREE.MathUtils.clamp(1.15 - env.profile.cloudCover * 1.25, 0, 1);
+    const vis = onScreen ? clear * THREE.MathUtils.smoothstep(facing, 0.2, 0.6) : 0;
+    this.sunUv.set(this.sunNdc.x * 0.5 + 0.5, this.sunNdc.y * 0.5 + 0.5);
+    const speed = this.mode === 'race' && this.session ? Math.abs(this.session.player.phys.u) : 0;
+    const speed01 = this.settings.motionBlur ? THREE.MathUtils.clamp((speed - 45) / 40, 0, 1) * (this.settings.cameraMode === 'cockpit' ? 0.6 : 1) : 0;
+    // depth of field only frames the showcase car in the menus / garage
+    const showcase = this.mode === 'menu' && this.showcase ? this.showcase.phys : null;
+    this.pipeline.setDepthOfField(this.settings.depthOfField && !!showcase, showcase ? cam.position.distanceTo(this.probeAt.set(showcase.x, 0.6, showcase.z)) : 10);
+    this.pipeline.setCinematic(speed01, this.sunUv, vis, this.sunColor.set(env.profile.sunColor), this.clock);
+    // FIA-style rear rain light: flashes in the rain, dim otherwise
+    const blink = env.profile.rain > 0 ? (Math.sin(this.clock * Math.PI * 8) > 0 ? 4 : 0.2) : 0.35;
+    w.factory.setRainLight(blink);
+  }
+
+  private sunColor = new THREE.Color();
 
   /** Wet-track mirror texture size: a preset-defined fraction of the drawing buffer. */
   private reflectionSize() {
@@ -495,9 +633,11 @@ export class Game {
     }
 
     w.scenery.update(this.clock);
+    this.updateFrameEffects(w);
     this.world?.reflection?.arm();
     this.pipeline.render(this.scene, this.chase.camera);
     this.pipeline.updateDynamicResolution(ms, dt);
+    this.autoTune(ms, dt);
     const info = this.pipeline.renderer.info.render;
     this.telemetry.fps = this.perf.fps;
     this.telemetry.renderScale = this.pipeline.pixelRatio;
@@ -515,14 +655,15 @@ export class Game {
    * Dev tooling: renders the same AI-driven lap on each preset and reports
    * world build time, GPU-synced frame time, draw calls, triangles and memory.
    */
-  async benchmark(layoutId = 'kestrel-gp', presets: ConcretePreset[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'], views = 24) {
+  async benchmark(layoutId = 'kestrel-gp', presets: ConcretePreset[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'], views = 24, chromebook = false) {
     const out: Record<string, unknown>[] = [];
     const gl = this.pipeline.renderer.getContext();
     const px = new Uint8Array(4);
     const dyn = this.pipeline.dynamicEnabled;
     this.pipeline.dynamicEnabled = false;
     for (const p of presets) {
-      this.cfg = PRESETS[p];
+      // chromebook = true benchmarks the ChromeOS re-tune (MSAA is fixed at renderer creation)
+      this.cfg = tuneForDevice(PRESETS[p], { isChromeOS: chromebook });
       this.disposeWorld();
       const t0 = performance.now();
       this.ensureWorld(layoutId, this.currentTod);
@@ -547,6 +688,7 @@ export class Game {
         const q = timer ? gl2.createQuery() : null;
         if (q && timer) gl2.beginQuery(timer.TIME_ELAPSED_EXT, q);
         const a = performance.now();
+        if (this.world) this.updateFrameEffects(this.world); // includes the reflection probe faces
         this.world?.reflection?.arm();
         this.pipeline.render(this.scene, this.chase.camera);
         cpu += performance.now() - a;
@@ -580,7 +722,7 @@ export class Game {
       });
     }
     this.pipeline.dynamicEnabled = dyn;
-    this.cfg = PRESETS[this.resolvePreset(this.settings.preset)];
+    this.cfg = this.configFor(this.settings.preset);
     this.showMenu();
     return out;
   }
@@ -617,6 +759,7 @@ export class Game {
     }
     for (const e of session.entrants) this.visuals.get(e.id)?.sync(e.phys, this.paused ? 0 : dt);
     if (w.spray && !this.paused) w.spray.update(dt, session.entrants.filter((e) => !e.disconnected).map((e) => e.phys));
+    if (w.skids && !this.paused) w.skids.update(session.entrants.filter((e) => !e.disconnected && e.kind !== 'remote').map((e) => e.phys));
     const player = session.player;
     this.chase.update(player.phys, this.paused ? 0.0001 : dt);
     if (!this.paused) {

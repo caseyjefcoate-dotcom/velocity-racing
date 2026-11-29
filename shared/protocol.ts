@@ -9,7 +9,7 @@ export type Handling = 'arcade' | 'sim';
 
 export interface LobbySettings {
   layoutId: string;
-  timeOfDay: 'day' | 'sunset';
+  timeOfDay: 'day' | 'golden' | 'sunset' | 'evening';
   laps: number;
   /** AI cars added to the grid (simulated by the host's browser). */
   aiCount: number;
@@ -97,7 +97,7 @@ export function sanitizeSettings(s: Partial<LobbySettings>, layoutIds: string[])
   const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
   return {
     layoutId: typeof s.layoutId === 'string' && layoutIds.includes(s.layoutId) ? s.layoutId : DEFAULT_SETTINGS.layoutId,
-    timeOfDay: s.timeOfDay === 'sunset' ? 'sunset' : 'day',
+    timeOfDay: s.timeOfDay === 'sunset' || s.timeOfDay === 'golden' || s.timeOfDay === 'evening' ? s.timeOfDay : 'day',
     laps: Math.round(num(s.laps, 1, 20, DEFAULT_SETTINGS.laps)),
     aiCount: Math.round(num(s.aiCount, 0, MAX_GRID - 1, DEFAULT_SETTINGS.aiCount)),
     difficulty: num(s.difficulty, 0.7, 1, DEFAULT_SETTINGS.difficulty),

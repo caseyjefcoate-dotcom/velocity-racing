@@ -41,6 +41,16 @@ export interface Settings {
   /** Livery used outside career mode (chosen in the Garage). */
   garageLivery: string;
   driverName: string;
+  /** On-screen touch controls: auto = phones / tablets / touchscreens without a keyboard. */
+  touchControls: 'auto' | 'on' | 'off';
+  /** Touch steering: left/right buttons or tilting the device. */
+  touchSteering: 'buttons' | 'tilt';
+  /** Touch: accelerate automatically unless braking. */
+  autoThrottle: boolean;
+  /** Speed blur at high speed (High / Ultra). */
+  motionBlur: boolean;
+  /** Depth of field on the menu and garage camera (High / Ultra). */
+  depthOfField: boolean;
 }
 
 /** Personal best lap times per layout (time trial + races). */
@@ -78,6 +88,11 @@ export const settingsStore = new Store<Settings>(
     showMinimap: true,
     garageLivery: 'velocity',
     driverName: 'Player',
+    touchControls: 'auto',
+    touchSteering: 'buttons',
+    autoThrottle: false,
+    motionBlur: true,
+    depthOfField: true,
   },
   'velocity.settings.v1',
 );

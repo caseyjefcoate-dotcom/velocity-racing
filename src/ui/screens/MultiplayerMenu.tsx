@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WEATHER_OPTIONS } from '../../graphics/Weather';
+import { TIME_OPTIONS } from '../../track/TrackDefinition';
 import { ScreenHeader, MenuButton, Row, Segmented, Toggle, LiverySwatch } from '../components';
 import { useStore } from '../../state/store';
 import { settingsStore } from '../../state/settings';
@@ -177,7 +178,7 @@ function LobbyRoom({ onLeave }: { onLeave: () => void }) {
               <TrackPicker value={s.layoutId} onChange={(layoutId) => isHost && set({ layoutId })} disabled={!isHost} />
             </div>
             <Row label="Time of day">
-              <Segmented value={s.timeOfDay} onChange={(timeOfDay) => set({ timeOfDay })} options={[{ value: 'day', label: 'Day' }, { value: 'sunset', label: 'Sunset' }]} />
+              <Segmented value={s.timeOfDay} onChange={(timeOfDay) => set({ timeOfDay })} options={TIME_OPTIONS} />
             </Row>
             <Row label="Weather" hint="Visual only: grip is the same in every weather">
               <Segmented value={s.weather ?? 'clear'} onChange={(weather) => set({ weather })} options={WEATHER_OPTIONS} />

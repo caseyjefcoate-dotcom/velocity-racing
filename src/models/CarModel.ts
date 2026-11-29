@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './Loaders';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GraphicsConfig } from '../graphics/GraphicsSettings';
 import type { Livery } from './Liveries';
 import type { CarPhysics } from '../vehicle/CarPhysics';
@@ -15,7 +16,7 @@ const fileCache = new Map<string, Promise<THREE.Group>>();
 function loadGlb(url: string): Promise<THREE.Group> {
   let p = fileCache.get(url);
   if (!p) {
-    p = new GLTFLoader().loadAsync(url).then((g) => g.scene);
+    p = gltfLoader().loadAsync(url).then((g) => g.scene);
     fileCache.set(url, p);
   }
   return p;
@@ -125,7 +126,9 @@ function buildTemplate(scene: THREE.Group, def: CarDef): Template {
   const wheelMeshes: THREE.Mesh[] = [];
   holder.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh && WHEEL_RE.test(nameChain(m, holder))) wheelMeshes.push(m);
+    const chain = nameChain(m, holder);
+    // "steering wheel" is part of the body, not a road wheel
+    if (m.isMesh && WHEEL_RE.test(chain) && !/steer/i.test(chain)) wheelMeshes.push(m);
   });
   for (const m of wheelMeshes) {
     const p = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
@@ -212,13 +215,13 @@ export class CarFactory {
   private blobGeo = new THREE.PlaneGeometry(2.3, 5.6).rotateX(-Math.PI / 2);
   private blobMat: THREE.MeshBasicMaterial;
 
-  constructor(vf26: THREE.Group, private cfg: GraphicsConfig, blobTexture: THREE.Texture) {
+  constructor(vf26: THREE.Group, private cfg: GraphicsConfig, blobTexture: THREE.Texture, private envMap: THREE.Texture | null = null) {
     riggedAssets.set('vf26', vf26);
     const contactOnly = cfg.blobShadows || !cfg.shadows;
     this.blobMat = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false, opacity: contactOnly ? 0.8 : 0.55 });
   }
 
-  private paintMaterial(src: THREE.MeshStandardMaterial, color: string | null, painted: boolean, map: THREE.Texture | null = null) {
+  private paintMaterial(src: THREE.MeshStandardMaterial, color: string | null, painted: boolean, map: THREE.Texture | null = null, detail = true) {
     let m: THREE.MeshStandardMaterial;
     if (this.cfg.physicalCarPaint && painted) {
       // automotive paint: tinted base under a glossy clear lacquer
@@ -240,8 +243,9 @@ export class CarFactory {
       m.color.set('#ffffff');
     }
     if (!this.cfg.envReflections) m.envMapIntensity = 0;
+    else if (this.envMap) m.envMap = this.envMap; // live reflection probe around the player
     m.name = src.name;
-    this.detailMaterial(m);
+    if (detail) this.detailMaterial(m);
     return m;
   }
 
@@ -400,7 +404,8 @@ export class CarFactory {
         if (!mesh.isMesh) return;
         const name = (mesh.material as THREE.Material).name;
         mesh.material = (name === 'brake_disc' && disc) || mats.get(name) || mesh.material;
-        mesh.castShadow = this.cfg.shadows && (hi || isPlayer);
+        // cars-only shadow budgets (Chromebook tuning) use a one-draw proxy instead (below)
+        mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows && (hi || isPlayer);
         mesh.receiveShadow = this.cfg.shadows && hi;
       });
       // GLTFLoader de-duplicates node names (body, body_1, ...), so match by base name
@@ -422,6 +427,10 @@ export class CarFactory {
     });
     root.add(lod);
     this.addBlob(root);
+    if (this.cfg.shadows && !this.cfg.sceneryShadows && isPlayer) {
+      const src = asset.getObjectByName(lodNames[lodNames.length - 1]);
+      if (src) root.add(this.shadowProxy(def.id, src));
+    }
     return new CarVisual(root, lod, sets, disc);
   }
 
@@ -435,19 +444,24 @@ export class CarFactory {
       const key = `${def.id}|${livery.id}|${src.uuid}|${slot}`;
       let m = this.importedMats.get(key);
       if (!m) {
-        m = this.paintMaterial(src, slotColor(livery, slot), slot === 'primary' || slot === 'secondary' || slot === 'accent');
+        // imported cars keep their own authored materials (textures, clearcoat); only paint is recoloured
+        m = this.paintMaterial(src, slotColor(livery, slot), slot === 'primary' || slot === 'secondary' || slot === 'accent', null, false);
         this.importedMats.set(key, m);
       }
       mesh.material = m;
-      mesh.castShadow = this.cfg.shadows;
+      mesh.castShadow = this.cfg.shadows && this.cfg.sceneryShadows && isPlayer;
       mesh.receiveShadow = this.cfg.shadows;
     });
     const lod = new THREE.LOD();
     lod.addLevel(clone, 0);
+    // distant cars: the whole car merged into one vertex-coloured mesh (1 draw call instead of ~40)
+    const base = isPlayer ? this.cfg.carLodDistance * 3 : this.cfg.carLodDistance;
+    lod.addLevel(this.farProxy(def.id, livery, tpl.root), base);
     const root = new THREE.Group();
     root.add(lod);
     this.addBlob(root);
-    void isPlayer;
+    // cars-only shadow budgets: one-draw proxy for your car (rivals use contact shadows)
+    if (this.cfg.shadows && !this.cfg.sceneryShadows && isPlayer) root.add(this.shadowProxy(def.id, tpl.root));
     const set: WheelSet = {
       body: findNode(clone, 'body'),
       fl: findNode(clone, 'wheel_FL'),
@@ -470,6 +484,133 @@ export class CarFactory {
     }
   }
 
+  private proxyGeo = new Map<string, THREE.BufferGeometry>();
+  private proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+  /**
+   * One merged, invisible mesh that casts the car's shadow in a single draw
+   * call (the real car has ~50 parts). Built from the lightest LOD; wheels
+   * don't steer in the shadow, which is invisible at this resolution.
+   */
+  private shadowProxy(carId: string, src: THREE.Object3D): THREE.Mesh {
+    let g = this.proxyGeo.get(carId);
+    if (!g) {
+      const parts: THREE.BufferGeometry[] = [];
+      src.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(src.matrixWorld).invert();
+      src.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        // copy to float first: compressed models store quantised (normalised int) positions
+        const srcPos = m.geometry.attributes.position;
+        const fp = new Float32Array(srcPos.count * 3);
+        const tmp = new THREE.Vector3();
+        for (let k = 0; k < srcPos.count; k++) tmp.fromBufferAttribute(srcPos, k).toArray(fp, k * 3);
+        const part = new THREE.BufferGeometry();
+        part.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+        if (m.geometry.index) part.setIndex(m.geometry.index.clone());
+        part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        parts.push(part.index ? part.toNonIndexed() : part);
+      });
+      g = mergeGeometries(parts, false) ?? new THREE.BufferGeometry();
+      parts.forEach((p) => p.dispose());
+      this.proxyGeo.set(carId, g);
+    }
+    const mesh = new THREE.Mesh(g, this.proxyMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = -2;
+    mesh.name = 'shadow-proxy';
+    return mesh;
+  }
+
+  private farGeo = new Map<string, THREE.BufferGeometry>();
+  private farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2 });
+
+  /**
+   * Far LOD for an imported car: every part merged into a single mesh with
+   * its (livery) colour baked into vertex colours. Same silhouette, one draw call.
+   */
+  private farProxy(carId: string, livery: Livery, src: THREE.Object3D): THREE.Mesh {
+    const key = `${carId}|${livery.id}`;
+    let g = this.farGeo.get(key);
+    if (!g) {
+      src.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(src.matrixWorld).invert();
+      const pos: number[] = [];
+      const nrm: number[] = [];
+      const col: number[] = [];
+      const v = new THREE.Vector3();
+      const n = new THREE.Vector3();
+      const c = new THREE.Color();
+      const nm = new THREE.Matrix3();
+      const box = new THREE.Box3();
+      const wheelPivots: THREE.Object3D[] = [];
+      src.traverse((o) => {
+        if (/^wheel_(FL|FR|RL|RR)$/.test(o.name)) wheelPivots.push(o);
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        // detailed wheels are replaced by simple cylinders below; tiny parts vanish at distance
+        let inWheel = false;
+        for (let a: THREE.Object3D | null = m.parent; a && a !== src; a = a.parent) if (/^wheel_(FL|FR|RL|RR)$/.test(a.name)) inWheel = true;
+        if (inWheel) return;
+        if (box.setFromObject(m).getSize(v).length() < 0.18) return;
+        const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
+        const slotCol = slotColor(livery, m.userData.slot as LiverySlot | null);
+        c.set(slotCol ?? mat.color ?? '#808080');
+        if (!slotCol && mat.map) c.multiplyScalar(0.5); // textured parts (carbon, tyres) read darker than their tint
+        const mw = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+        nm.getNormalMatrix(mw);
+        const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+        const p = geo.attributes.position;
+        const nn = geo.attributes.normal;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(mw); // handles quantized (normalised) attributes
+          pos.push(v.x, v.y, v.z);
+          if (nn) n.fromBufferAttribute(nn, i).applyMatrix3(nm).normalize();
+          else n.set(0, 1, 0);
+          nrm.push(n.x, n.y, n.z);
+          col.push(c.r, c.g, c.b);
+        }
+        if (geo !== m.geometry) geo.dispose();
+      });
+      // low-poly wheels at the pivot positions
+      const tyre = new THREE.CylinderGeometry(0.34, 0.34, 0.34, 14).rotateZ(Math.PI / 2).toNonIndexed();
+      for (const w of wheelPivots) {
+        const mw = new THREE.Matrix4().multiplyMatrices(inv, w.matrixWorld);
+        nm.getNormalMatrix(mw);
+        const tp = tyre.attributes.position;
+        const tn = tyre.attributes.normal;
+        for (let i = 0; i < tp.count; i++) {
+          v.fromBufferAttribute(tp, i).applyMatrix4(mw);
+          pos.push(v.x, v.y, v.z);
+          n.fromBufferAttribute(tn, i).applyMatrix3(nm).normalize();
+          nrm.push(n.x, n.y, n.z);
+          col.push(0.04, 0.04, 0.045);
+        }
+      }
+      tyre.dispose();
+      g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      this.farGeo.set(key, g);
+    }
+    const mesh = new THREE.Mesh(g, this.farMat);
+    mesh.receiveShadow = this.cfg.shadows;
+    mesh.name = 'far-proxy';
+    return mesh;
+  }
+
+  /** Sets the emissive intensity of every car's rear rain light. */
+  setRainLight(intensity: number) {
+    this.materialCache.forEach((m) => {
+      const mat = m.get('rain_light') as THREE.MeshStandardMaterial | undefined;
+      if (mat) mat.emissiveIntensity = intensity;
+    });
+  }
+
   dispose() {
     this.materialCache.forEach((m) => m.forEach((mat) => mat.dispose()));
     this.materialCache.clear();
@@ -484,6 +625,12 @@ export class CarFactory {
     this.numberGeo.dispose();
     this.blobGeo.dispose();
     this.blobMat.dispose();
+    this.proxyGeo.forEach((g) => g.dispose());
+    this.proxyGeo.clear();
+    this.farGeo.forEach((g) => g.dispose());
+    this.farGeo.clear();
+    this.farMat.dispose();
+    this.proxyMat.dispose();
   }
 }
 

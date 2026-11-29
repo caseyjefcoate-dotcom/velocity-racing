@@ -39,6 +39,8 @@ export interface LightingProfile {
   /** 0 dry .. 1 soaked */
   wetness: number;
   rain: number; // 0..1 rain particle intensity
+  /** 0..1 circuit floodlights (evening): lamp glow plus an overhead fill light. */
+  floodlights?: number;
 }
 
 const DAY: Record<Weather, LightingProfile> = {
@@ -87,7 +89,53 @@ const SUNSET: Record<Weather, Partial<LightingProfile>> = {
   },
 };
 
+/** Golden hour: low, warm sun well above the horizon; long shadows, soft gold haze. */
+const GOLDEN: Record<Weather, Partial<LightingProfile>> = {
+  clear: {
+    sunElevation: 16, sunAzimuth: 238, sunColor: '#ffd29a', sunIntensity: 3.0, hemiSky: '#d6d9e8', hemiGround: '#4a4234', hemiIntensity: 0.55,
+    envIntensity: 0.85, zenith: '#3f68a8', horizon: '#f0c79a', fog: '#d8c2a2', cloudBright: '#fff0d8', cloudDark: '#8f8a98', exposure: 0.82, cloudCover: 0.3,
+  },
+  cloudy: {
+    sunElevation: 16, sunAzimuth: 238, sunColor: '#ffd09a', sunIntensity: 2.5, hemiSky: '#d2d3de', hemiGround: '#4a4234', hemiIntensity: 0.68,
+    envIntensity: 0.9, zenith: '#4d6ba0', horizon: '#e8c49e', fog: '#cdb9a0', cloudBright: '#ffe6c6', cloudDark: '#7c7787', exposure: 0.86,
+  },
+  overcast: {
+    sunElevation: 16, sunAzimuth: 238, sunColor: '#e9d6bd', sunIntensity: 1.0, hemiSky: '#c9c6c4', hemiGround: '#46433c', hemiIntensity: 1.2,
+    zenith: '#7d8089', horizon: '#c2b6a8', fog: '#ada499', cloudBright: '#cfc6bb', cloudDark: '#77737a', exposure: 1.0,
+  },
+  rain: {
+    sunElevation: 16, sunAzimuth: 238, sunColor: '#cfc3b4', sunIntensity: 0.7, hemiSky: '#a3a2a6', hemiGround: '#35332f', hemiIntensity: 1.15,
+    zenith: '#565862', horizon: '#8f8984', fog: '#827b76', cloudBright: '#9a958f', cloudDark: '#4e4b52', exposure: 1.1,
+  },
+};
+
+/**
+ * Evening: the sun has just set. Deep blue sky with a glowing afterglow on the
+ * horizon, very soft light, and the circuit floodlights on.
+ */
+const EVENING: Record<Weather, Partial<LightingProfile>> = {
+  clear: {
+    sunElevation: 1.5, sunAzimuth: 255, sunColor: '#ff9a62', sunIntensity: 0.55, shadowStrength: 0.5, hemiSky: '#6f7fb0', hemiGround: '#24222a', hemiIntensity: 0.75,
+    envIntensity: 0.55, zenith: '#1b3274', horizon: '#c08070', fog: '#4c4a62', fogDensity: 0.9, cloudBright: '#e39a7a', cloudDark: '#2c2d45', cloudCover: 0.25, exposure: 1.25, floodlights: 1,
+  },
+  cloudy: {
+    sunElevation: 1.5, sunAzimuth: 255, sunColor: '#ff9a62', sunIntensity: 0.45, shadowStrength: 0.45, hemiSky: '#6c7699', hemiGround: '#24222a', hemiIntensity: 0.8,
+    envIntensity: 0.55, zenith: '#1f3068', horizon: '#ad7a6e', fog: '#4a4860', cloudBright: '#c98b76', cloudDark: '#2a2b40', exposure: 1.3, floodlights: 1,
+  },
+  overcast: {
+    sunElevation: 3, sunAzimuth: 255, sunColor: '#9b8f9a', sunIntensity: 0.3, shadowStrength: 0.2, hemiSky: '#5d6276', hemiGround: '#222126', hemiIntensity: 0.9,
+    envIntensity: 0.6, zenith: '#2a2e40', horizon: '#5d5b68', fog: '#45455a', cloudBright: '#5f5f70', cloudDark: '#2a2a36', exposure: 1.4, floodlights: 1,
+  },
+  rain: {
+    sunElevation: 3, sunAzimuth: 255, sunColor: '#8a8290', sunIntensity: 0.25, shadowStrength: 0.15, hemiSky: '#53586c', hemiGround: '#1e1d22', hemiIntensity: 0.9,
+    envIntensity: 0.65, zenith: '#24283a', horizon: '#4f4e5c', fog: '#3e3f52', cloudBright: '#55566a', cloudDark: '#262734', exposure: 1.45, floodlights: 1,
+  },
+};
+
 export function lightingProfile(tod: TimeOfDay, weather: Weather): LightingProfile {
   const base = DAY[weather];
-  return tod === 'sunset' ? { ...base, ...SUNSET[weather] } : base;
+  if (tod === 'sunset') return { ...base, ...SUNSET[weather] };
+  if (tod === 'golden') return { ...base, ...GOLDEN[weather] };
+  if (tod === 'evening') return { ...base, ...EVENING[weather] };
+  return base;
 }

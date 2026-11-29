@@ -65,6 +65,8 @@ export class Vegetation {
   private items: Item[] = [];
   private tufts: THREE.Matrix4[] = [];
   private disposables: { dispose: () => void }[] = [];
+  /** Shared clock for the wind-sway shaders (advanced by Scenery.update). */
+  readonly windTime = { value: 0 };
   private geos = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>();
 
   constructor(private cfg: GraphicsConfig, private theme: Theme) {}
@@ -254,6 +256,10 @@ export class Vegetation {
     const tuftMat = this.tufts.length
       ? own(new THREE.MeshStandardMaterial({ map: this.tuftTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: new THREE.Color(this.theme.groundColor).lerp(new THREE.Color('#d8dcc8'), 0.12), roughness: 1 }))
       : null;
+    if (this.cfg.windSway) {
+      applyWind(leafMat, this.windTime, 0.09, 2.5);
+      if (tuftMat) applyWind(tuftMat, this.windTime, 0.12, 0);
+    }
 
     const kinds = [...new Set(this.items.map((i) => i.kind))];
     const cells = new Map<string, { items: Item[]; tufts: THREE.Matrix4[] }>();
@@ -321,4 +327,36 @@ export class Vegetation {
     this.disposables = [];
     this.geos.clear();
   }
+}
+
+/**
+ * Wind sway for instanced foliage: each instance bends with a slow gust plus a
+ * faster flutter, phase-shifted by its world position, growing with height
+ * above `rootHeight` (trunks stay planted). Pure vertex shader work.
+ */
+function applyWind(mat: THREE.MeshStandardMaterial, time: { value: number }, strength: number, rootHeight: number) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec3 ip = vec3(0.0);
+          #ifdef USE_INSTANCING
+            ip = instanceMatrix[3].xyz;
+          #endif
+          float phase = dot(ip.xz, vec2(0.031, 0.027));
+          float bend = max(0.0, position.y - ${rootHeight.toFixed(2)});
+          float gust = sin(uWindTime * 0.9 + phase) * 0.6 + sin(uWindTime * 0.37 + phase * 1.7) * 0.4;
+          float flutter = sin(uWindTime * 4.3 + phase * 3.0 + position.x * 2.0 + position.z * 1.7) * 0.25;
+          float k = ${strength.toFixed(3)} * bend * bend * 0.08;
+          transformed.x += (gust + flutter) * k;
+          transformed.z += (gust * 0.6 - flutter) * k * 0.7;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => `wind-${strength}-${rootHeight}`;
+  mat.needsUpdate = true;
 }
